@@ -4514,6 +4514,26 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** Admission control; cgroup v2 `cpu.weight`, `memory.max` on a parent, `cgroup.freeze`; safe points.
 
+### D-180 — CI run 46176266575 on `70c01a9` is green; 1.3.1 (B-017) is tagged `v1.3.1` there
+- **Date:** 2026-11-29
+- **Status:** Taken (carries out D-178)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The commit with the B-017 fix passed all four CI jobs, so `v1.3.1` is tagged on it (D-113).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Tag `v1.3.1` on `70c01a9` | Taken | The fix commit, verified |
+| Tag a later commit | Discarded | The later commits (the v5 draft, this record) change only documents and were not the subject of this run |
+
+**What this means for the code.** None.
+
+**Evidence.** `gh run view 46176266575`: head `70c01a9`, conclusion success; jobs `fhs`, `fhs-apparmor`, `debian`, `release` all success. Debian `passed 293 failed 0`; MCP cells `4800 runs, 4797 killed, 0 invariant violations, 0 duplicated effects`; network cells `4800 runs, 4800 killed, 0 …, 0 …`; archive `norn-1.3.1-x86_64-linux.tar.gz (3.9M)`.
+
+**Concepts to learn.** None new.
+
 ---
 
 ## Still open

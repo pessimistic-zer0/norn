@@ -4,6 +4,8 @@ What changed for someone who uses Norn, newest first. The reasons are in `docs/d
 
 ## 1.3.1 (2026-11-29)
 
+Tagged `v1.3.1` on the commit CI run 46176266575 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-180).
+
 ### Fixed
 
 - **B-017**: paths and words the agent chose were printed raw by `norn run`, `norn approve`, `norn apply`, `norn recover`, `norn check`, `norn mcp` and in error messages, so control characters in them could act on the terminal (clear a line, rewrite it). They are now shown as `\u{..}` everywhere, as the views of 1.3.0 already did (D-178).
