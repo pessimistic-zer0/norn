@@ -4486,6 +4486,34 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** Control characters; why display is an input path.
 
+### D-179 — The v5 scope, drafted: a crash-safe queue, admission control, fair share and pause, on one machine and without a daemon
+- **Date:** 2026-11-29
+- **Status:** Proposed (waits for Prince's approval)
+- **Area:** scope
+- **ADR:** none
+
+**In plain words.** Prince asked for v5 ("v5"). The draft is `docs/v5-scope.md`, the first part of Phase 5 of the spec as ordered by D-137, built on the three steps D-131 parked. M27: a queue of jobs in the state folder that survives `kill -9`, a runner that starts at most K at a time and, after a crash, settles each job from the record. M28: admission within a memory budget, and a fair share of the CPU by priority through `cpu.weight`. M29: pause and unpause of a run. M30: kill cells for the queue, security cases, a trial with six jobs, the release. Five experiments first; five questions for Prince.
+
+**The problem.** D-137 makes scale the next version; its contents need Prince's approval before anything is built.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| The runner as an ordinary process with a lock, the queue in SQLite with a start record before each run | Proposed | The same rules as the event log (intent before effect, settle from the record); no daemon, no socket, no async runtime |
+| A local daemon with an API | Left as question 2 | The spec puts the daemon and SDKs in Phase 4 on top of Phase 5 (D-137); it brings an async runtime and a socket to protect, about the size of v5 again |
+| Each job finds its execution through a `job` field the run itself writes | Proposed | Linking by order or time after a crash would be a guess, the rule of D-170 |
+| Pause at the next safe point between calls | Proposed (question 3) | Nothing is half done there, so recovery needs nothing new; E4 measures what freezing mid-call would break |
+| Freeze at once with `cgroup.freeze` | Left as question 3 | Stops a command mid-way too, but wall-clock timeouts, the model's HTTP request and the proxy's connections may not survive a long freeze |
+| Fair share with `cpu.weight` in a child cgroup per job | Proposed | The cgroups norn already makes per call, one level deeper; E2 and E3 check it |
+| Remote workers, agents talking to each other, PostgreSQL, organisation policies | Left out | Spec §9.14, §9.15: later, if ever |
+| Queued MCP sessions | Left out | An MCP client starts its own session; it is not a job |
+
+**What this means for the code.** None until approved.
+
+**Evidence.** none; reasoning only. Read: spec §9.1 ("Later: pause/resume via cgroup freezer; priorities and queueing"), §9.14, §9.15, §14 Phase 4 and 5, the benchmark list ("Concurrency (Phase 5)"), §22 (the D-131 sketch); D-105 (`norn run` starts itself in a delegated scope), D-131, D-137; `src/sandbox/cgroup.rs` (per-call `memory.max`, `pids.max`; the runtime's cgroup read from `/proc/self/cgroup`).
+
+**Concepts to learn.** Admission control; cgroup v2 `cpu.weight`, `memory.max` on a parent, `cgroup.freeze`; safe points.
+
 ---
 
 ## Still open
@@ -4733,3 +4761,5 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Longest common subsequence (LCS) | The longest list of items that appear in two lists in the same order, not always side by side; used to line up two runs' calls (D-174) |
 | Terminal escape sequence | Bytes starting with ESC that a terminal reads as a command (move the cursor, set the window title) rather than as text to show (D-175) |
 | Span link (OpenTelemetry) | A relation from one span to another that is not parent and child, such as "this call used the approval that call waited for" (D-175) |
+| Admission control | Deciding whether a new job may start now: a free slot and enough of the budget, else it waits (D-179) |
+| Safe point | A moment between two tool calls, when no effect is half done; where a run can be paused or stopped without anything to reconcile (D-179) |
