@@ -2,6 +2,12 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.3.1 (2026-11-29)
+
+### Fixed
+
+- **B-017**: paths and words the agent chose were printed raw by `norn run`, `norn approve`, `norn apply`, `norn recover`, `norn check`, `norn mcp` and in error messages, so control characters in them could act on the terminal (clear a line, rewrite it). They are now shown as `\u{..}` everywhere, as the views of 1.3.0 already did (D-178).
+
 ## 1.3.0 (2026-11-28; the plan "v4": `docs/v4-scope.md`)
 
 Tagged `v1.3` on the commit CI run 46170043592 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-177). TraceWeaver: new ways to read the record a run leaves. Nothing new changes what a run does; the log gains one event and two optional fields, and every execution folder of 1.x reads as before (`docs/compatibility.md`).

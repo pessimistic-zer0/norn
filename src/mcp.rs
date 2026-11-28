@@ -313,7 +313,7 @@ impl Server {
             // The sandbox or the copy could not be made: say why, to the
             // model and to the person reading the client's log.
             Err(e) => {
-                eprintln!("norn mcp: {e:#}");
+                eprintln!("norn mcp: {}", crate::terminal::for_terminal(&format!("{e:#}")));
                 return Ok(Ok(tool_result(&format!("FAILED: norn could not start: {e:#}"), true)));
             }
         };
@@ -378,7 +378,7 @@ impl Server {
                     if !report.clean {
                         for v in &report.verdicts {
                             let verdict = if v.applied { "applied" } else { "not applied" };
-                            eprintln!("norn mcp: call {} ({}) was cut off by the last stop: {verdict}, {}", v.call_id, v.tool, v.reason);
+                            eprintln!("norn mcp: call {} ({}) was cut off by the last stop: {verdict}, {}", v.call_id, v.tool, crate::terminal::for_terminal(&v.reason));
                         }
                     }
                     let events = gw.log.events()?;
@@ -388,7 +388,7 @@ impl Server {
                 }
                 // Another server holds it (a second client on the same
                 // repository): leave it to that one.
-                Err(e) => eprintln!("norn mcp: not continuing {id}: {e:#}"),
+                Err(e) => eprintln!("norn mcp: not continuing {id}: {}", crate::terminal::for_terminal(&format!("{e:#}"))),
             }
         }
         let opts = RunOptions { state_dir: self.cfg.state_dir.clone(), repo: self.cfg.repo.clone(), policy: self.cfg.policy.clone(), verbose: false };

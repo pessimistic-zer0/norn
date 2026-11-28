@@ -4460,6 +4460,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** None new.
 
+### D-178 — Text from the agent's side is made safe wherever norn prints it, not only in the views; version 1.3.1
+- **Date:** 2026-11-29
+- **Status:** Taken (widens D-175)
+- **Area:** security / output
+- **ADR:** none
+
+**In plain words.** D-175 stopped control characters in the TraceWeaver views. Prince asked how to fix the terminal escapes; looking again showed that other commands print text the agent chose too: `norn run`'s call lines, `norn approve`'s listing, `norn apply`, `norn recover`, `norn check`, `norn mcp`'s messages and error messages (B-017). Now the filter is applied where that text comes from and at each remaining place it is printed, and released as 1.3.1.
+
+**The problem.** A path such as `src/<ESC>[2K<CR>harmless.py` clears a line on the terminal and rewrites it. On the approval listing that can make a call look like another one, on the screen where a person decides to let it through.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Filter at the sources (`LoggedCall::describe`, `runtime::truncate`) and wrap the remaining print sites; `main` prints errors itself | Taken | `describe` and `truncate` carry nearly all such text to the screen; the other places are few and named in B-017. A new view that uses them is safe without remembering to be |
+| Filter all of standard output and standard error through a pipe and a thread | Discarded | One place, but it would sit between `norn mcp` and its client too, change buffering and ordering, and lose output on `process::exit` |
+| Refuse paths with control characters in the gateway | Discarded | A file name with them is legal on Linux, and a repository may hold one; refusing would be a new policy rule. The danger is the display, so the display is fixed |
+| Filter in each print site only | Discarded | About 45 print sites; the next one added would be missed |
+| The module `terminal`, with `trace::for_terminal` kept as a name for it | Taken | Used outside `trace` now |
+| Version 1.3.1, tag `v1.3.1` after a green CI run | Taken | A fix with no new feature; D-113 for the tag |
+
+**What this means for the code.** `src/terminal.rs` (`for_terminal`, moved from `trace`); `LoggedCall::describe` returns filtered text (`describe_raw` inside); `runtime::truncate` filters; the call lines, workspace line, recovery verdicts and apply and check lists in `runtime.rs`, the messages of `mcp.rs`, the approval listing and the final error in `main.rs` go through it; `Cargo.toml` 1.3.1.
+
+**Evidence.** `cargo test --test trace` (13 passed, including `no_command_prints_the_agents_control_characters`: the hostile file name through `run`, `apply`, `trace`, `search`, `approve` and an error, none with a raw ESC or CR; the listing shows `src/\u{1b}[2K\u{d}harmless.py`); `make test`: 293 passed, 0 failed; clippy clean.
+
+**Concepts to learn.** Control characters; why display is an input path.
+
 ---
 
 ## Still open

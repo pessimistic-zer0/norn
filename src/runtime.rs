@@ -154,7 +154,7 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
         if !report.skipped.is_empty() {
             line.push_str(&format!(", left out by skip rules: {}", report.skipped.join(", ")));
         }
-        println!("{line}");
+        println!("{}", crate::terminal::for_terminal(&line));
     }
 
     // Whatever the agent needs to be rebuilt after a crash (the script).
@@ -188,7 +188,7 @@ fn print_recovery(id: &str, report: &crate::recovery::RecoveryReport) {
         }
         for v in &report.verdicts {
             let verdict = if v.applied { "APPLIED" } else { "NOT APPLIED" };
-            println!("  #{:<3} {:<8} {verdict}: {}", v.call_id, v.tool, v.reason);
+            println!("{}", crate::terminal::for_terminal(&format!("  #{:<3} {:<8} {verdict}: {}", v.call_id, v.tool, v.reason)));
         }
     }
 }
@@ -425,11 +425,14 @@ pub fn print_call_line(call_id: u64, tool: &str, args: &str, r: &ToolResult) {
         ToolOutcome::Failed { error } => ("allow", format!("FAILED: {}", truncate(error, 60))),
         ToolOutcome::NotApplied { reason } => ("allow", format!("NOT APPLIED: {reason}")),
     };
-    println!("  #{call_id:<3} {tool:<8} {args:<40} {verdict:<5}  {detail}");
+    println!("{}", crate::terminal::for_terminal(&format!("  #{call_id:<3} {tool:<8} {args:<40} {verdict:<5}  {detail}")));
 }
 
+/// One line of at most `n` characters for a person to read, with any
+/// control character shown as text (D-178): much of what is shortened here
+/// (summaries, errors, a model's words) comes from the agent's side.
 pub fn truncate(s: &str, n: usize) -> String {
-    let one_line = s.replace('\n', "\\n");
+    let one_line = crate::terminal::for_terminal(&s.replace('\n', "\\n"));
     if one_line.chars().count() <= n {
         one_line
     } else {
@@ -598,13 +601,13 @@ pub fn check(policy_path: Option<&Path>, repo: Option<&Path>) -> usize {
                     if !paths.is_empty() {
                         let shown: Vec<&str> = paths.iter().take(12).map(String::as_str).collect();
                         let more = if paths.len() > shown.len() { format!(", and {} more", paths.len() - shown.len()) } else { String::new() };
-                        println!("  left out by {what} rules: {}{more}", shown.join(", "));
+                        println!("  left out by {what} rules: {}{more}", crate::terminal::for_terminal(&shown.join(", ")));
                     }
                 };
                 list("deny", &report.denied);
                 list("skip", &report.skipped);
                 if !report.ro_dirs.is_empty() {
-                    println!("  not copied, shown to commands read-only from the repository: {}", report.ro_dirs.join(", "));
+                    println!("  not copied, shown to commands read-only from the repository: {}", crate::terminal::for_terminal(&report.ro_dirs.join(", ")));
                 }
             }
             Err(e) => fail("repo", format!("--repo {}: {e:#}", repo.display())),
@@ -644,7 +647,7 @@ pub fn apply(state_dir: &Path, id: &str, to: Option<&Path>, dry_run: bool) -> Re
         checkpoint::ApplyResult::Refused(problems) => {
             println!("Nothing was changed in {}.", target.display());
             for p in &problems {
-                println!("  {p}");
+                println!("  {}", crate::terminal::for_terminal(p));
             }
             bail!(
                 "{} path(s) stand in the way. The repository must still be as it was when the run copied it. \
@@ -656,9 +659,10 @@ pub fn apply(state_dir: &Path, id: &str, to: Option<&Path>, dry_run: bool) -> Re
         checkpoint::ApplyResult::Done(applied) => applied,
     };
     for line in &applied.changes {
-        println!("  {line}");
+        println!("  {}", crate::terminal::for_terminal(line));
     }
     for folder in &applied.kept_folders {
+        let folder = crate::terminal::for_terminal(folder);
         println!("  kept {folder}/: the run removed it, but in the repository it still holds files the run never saw");
     }
     let n = applied.changes.len();

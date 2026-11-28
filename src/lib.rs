@@ -20,6 +20,7 @@ pub mod replay;
 pub mod runtime;
 pub mod sandbox;
 pub mod secrets;
+pub mod terminal;
 pub mod tools;
 pub mod trace;
 pub mod workspace;

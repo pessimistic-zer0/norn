@@ -452,3 +452,46 @@ fn what_a_command_printed_cannot_send_commands_to_the_terminal() {
     // JSON needs no filter: serde_json writes the characters escaped.
     assert!(!t.norn(&["trace", &id, "--json"]).contains('\u{1b}'));
 }
+
+#[test]
+fn no_command_prints_the_agents_control_characters() {
+    // A file name chosen by the agent, with an escape sequence that would
+    // clear the line and rewrite it (D-178). Every command that shows it to
+    // a person shows it as text.
+    let nasty = "src/\u{1b}[2K\rharmless.py";
+    let raw = |s: &str| s.contains('\u{1b}') || s.contains('\r');
+
+    // norn run (not --quiet: the call lines), then apply.
+    let t = TestEnv::new("term-run");
+    let script = t.write_script("s.toml", "task = \"esc\"\n[[step]]\ntool = \"fs.write\"\npath = \"src/\\u001b[2K\\rharmless.py\"\ncontent = \"X = 1\\n\"\n");
+    let run = t.cmd(&["run", "--repo", demo().to_str().unwrap(), "--policy", t.policy.to_str().unwrap(), "--script", script.to_str().unwrap()]).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let out = String::from_utf8_lossy(&run.stdout).to_string();
+    assert!(!raw(&out) && out.contains("\\u{1b}[2K\\u{d}harmless.py"), "{out:?}");
+    let id = t.norn(&["status"]).lines().next().unwrap().split_whitespace().next().unwrap().to_string();
+    assert!(t.exec_dir(&id).join("work").join(nasty).exists(), "the file itself has the name the agent chose");
+    let target = t.root.join("target-repo");
+    assert!(std::process::Command::new("cp").arg("-a").arg(t.exec_dir(&id).join("checkpoints/cp-0000")).arg(&target).status().unwrap().success());
+    let applied = t.norn(&["apply", &id, "--to", target.to_str().unwrap()]);
+    assert!(!raw(&applied) && applied.contains("harmless.py"), "{applied:?}");
+    for args in [vec!["trace", id.as_str()], vec!["trace", id.as_str(), "--call", "1"], vec!["search", "--tool", "fs.write"]] {
+        let o = t.norn(&args);
+        assert!(!raw(&o), "{args:?}: {o:?}");
+    }
+
+    // norn approve: the screen where a person decides.
+    let policy = format!("{}\n[approvals]\nrequire = [\"fs.delete:**\"]\n", std::fs::read_to_string(preset_policy()).unwrap());
+    let t = TestEnv::new("term-approve").with_policy_text(&policy);
+    let mut c = McpClient::start(&t, &demo());
+    c.call("fs_write", json!({"path": nasty, "content": "X = 1\n"}));
+    let (_, text) = c.call("fs_delete", json!({"path": nasty}));
+    assert!(text.contains("approve"), "{text}");
+    c.stop();
+    let id = t.norn(&["status"]).lines().next().unwrap().split_whitespace().next().unwrap().to_string();
+    let listing = t.norn(&["approve", &id]);
+    assert!(!raw(&listing) && listing.contains("call #2  src/\\u{1b}[2K\\u{d}harmless.py"), "{listing:?}");
+
+    // An error that quotes the agent's text goes through the same filter.
+    let err = t.output(&["trace", &id, "--diff", "1"]);
+    assert!(!raw(&String::from_utf8_lossy(&err.stdout)) && !raw(&String::from_utf8_lossy(&err.stderr)));
+}

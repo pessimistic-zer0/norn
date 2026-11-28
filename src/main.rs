@@ -211,7 +211,17 @@ enum AgentKind {
     Llm,
 }
 
-fn main() -> Result<()> {
+/// Errors are printed here rather than by Rust's default `main`, so that a
+/// path or a message from the agent's side inside one cannot reach the
+/// terminal as control characters (D-178). The exit code stays 1.
+fn main() {
+    if let Err(e) = real_main() {
+        eprintln!("Error: {}", trace::for_terminal(&format!("{e:?}")));
+        std::process::exit(1);
+    }
+}
+
+fn real_main() -> Result<()> {
     // The sandbox helper: the runtime starts this same binary again with a
     // hidden first argument (see sandbox/ns.rs). It is handled before clap,
     // so it never shows up in --help.
@@ -283,7 +293,8 @@ fn main() -> Result<()> {
             runtime::finish_execution(&state_dir, &id, true)?;
         }
         Cmd::Approve { id, approval: None, .. } => {
-            print!("{}", runtime::list_approvals(&state_dir, &id)?);
+            // The screen a person decides on: the call's words are the agent's (D-178).
+            print!("{}", trace::for_terminal(&runtime::list_approvals(&state_dir, &id)?));
         }
         Cmd::Approve { id, approval: Some(a), minutes } => {
             let v = norn::approval::answer(&state_dir, &id, &a, true, minutes)?;

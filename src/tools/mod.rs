@@ -226,8 +226,14 @@ impl LoggedCall {
         }
     }
 
-    /// Short human description of the arguments, for `norn trace`.
+    /// Short human description of the arguments, for `norn trace`, `run`
+    /// and `approve`. The paths and words in it are the agent's, so control
+    /// characters are shown as text (D-178).
     pub fn describe(&self) -> String {
+        crate::terminal::for_terminal(&self.describe_raw())
+    }
+
+    fn describe_raw(&self) -> String {
         match self {
             LoggedCall::FsRead { path, start_line: None, max_lines: None, encoding: None } | LoggedCall::FsList { path } => path.clone(),
             LoggedCall::FsRead { path, encoding: Some(e), .. } => format!("{path} ({e})"),
