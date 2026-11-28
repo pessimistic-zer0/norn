@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the three overhead benchmarks and write raw data plus a summary.
+# Run the three overhead benchmarks and the queue benchmark (v5) and write raw data plus a summary.
 # Usage (inside the dev shell): bench/run.sh [out-dir]     (or: make bench)
 # Needs: hyperfine, a release build, a delegated cgroup (this script re-runs
 # itself under systemd-run if needed).
@@ -48,6 +48,9 @@ hyperfine -N --warmup 3 --runs 100 --export-json "$out/hyperfine-e2e.json" \
   --prepare "rm -rf $scratch/state" \
   "$bin/norn --state-dir $scratch/state run --quiet --repo examples/demo-repo --policy policies/$preset.toml --script examples/scripts/fix-demo.toml" \
   "bench/direct-demo.sh examples/demo-repo $scratch" > "$out/hyperfine-e2e.txt"
+
+echo "== 4. the queue: CPU share by priority, runs under a budget"
+bench/queue.sh "$bin" "$out" "$preset" "$scratch"
 
 rm -rf "$scratch"
 # Results are meant to be published: replace this machine's absolute path.

@@ -300,3 +300,60 @@ fn the_runner_killed_at_any_step_loses_no_job_and_runs_none_twice() {
     }
     eprintln!("{}", report.join("\n"));
 }
+
+/// The process ids whose command line holds this state folder and these words.
+fn pids_of(state: &Path, words: &[&str]) -> Vec<u32> {
+    let needle = state.to_string_lossy().into_owned();
+    let mut found = vec![];
+    for e in std::fs::read_dir("/proc").unwrap().flatten() {
+        let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else { continue };
+        if let Ok(cmd) = std::fs::read(e.path().join("cmdline")) {
+            let args: Vec<String> = cmd.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+            if args.iter().any(|a| a.contains(&needle)) && words.iter().all(|w| args.iter().any(|a| a == w)) {
+                found.push(pid);
+            }
+        }
+    }
+    found
+}
+
+/// F2 and F3: each job's run is in `norn-queue-<pid>/job-<n>/` with
+/// `cpu.weight` ten times its priority, and the jobs' group has the
+/// budget as `memory.max`; afterwards the groups are gone.
+#[test]
+fn each_job_runs_in_its_own_cgroup_with_its_weight_under_the_budget() {
+    let t = TestEnv::new("queue-cg").with_policy_text(&policy_with_python(Some(300)));
+    let slow = slow_script(&t, "slow.toml", 2.0);
+    add(&t, &slow, &t.policy, 30);
+    add(&t, &slow, &t.policy, 7);
+    let mut runner = t.cmd(&["queue", "run", "--max", "2", "--memory-mb", "700", "-q"]).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut seen = std::collections::BTreeMap::new();
+    while seen.len() < 2 {
+        assert!(Instant::now() < deadline, "the runs did not both start: {seen:?}");
+        for (job, prio) in [(1u64, 30u32), (2, 7)] {
+            if seen.contains_key(&job) {
+                continue;
+            }
+            let Some(pid) = pids_of(&t.state, &["--job", &job.to_string()]).first().copied() else { continue };
+            let Ok(cg) = std::fs::read_to_string(format!("/proc/{pid}/cgroup")) else { continue };
+            let path = PathBuf::from("/sys/fs/cgroup").join(cg.trim().trim_start_matches("0::/"));
+            // `norn run` moves itself into a leaf of the job's group.
+            let job_group = path.ancestors().find(|p| p.file_name().is_some_and(|n| n == format!("job-{job}").as_str())).map(Path::to_path_buf);
+            let Some(job_group) = job_group else { continue };
+            let weight = std::fs::read_to_string(job_group.join("cpu.weight")).unwrap();
+            assert_eq!(weight.trim(), (prio * 10).to_string(), "job {job}");
+            let jobs_group = job_group.parent().unwrap();
+            assert!(jobs_group.file_name().unwrap().to_string_lossy().starts_with("norn-queue-"), "{}", jobs_group.display());
+            assert_eq!(std::fs::read_to_string(jobs_group.join("memory.max")).unwrap().trim(), (700u64 * 1024 * 1024).to_string());
+            seen.insert(job, jobs_group.to_path_buf());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(runner.wait().unwrap().success());
+    for j in jobs(&t) {
+        assert_eq!(j.state.word(), "completed", "job {}", j.id);
+    }
+    let group = seen.values().next().unwrap();
+    assert!(!group.exists(), "the runner removes its groups when it ends: {}", group.display());
+}

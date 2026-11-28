@@ -4625,6 +4625,31 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** `Command::pre_exec`; `flock`; strict and backfilling admission.
 
+### D-184 — M28's evidence: a test that reads each job's cgroup, and a fourth benchmark for the queue that records the scheduler
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** Admission, the per-job `cpu.weight` and the budget's `memory.max` were built with the queue (D-183). M28 adds their evidence. A test finds each job's `norn run` process while it runs, follows its cgroup up to `job-<n>`, and checks the weight (ten times the priority) and the budget on the group above; afterwards the groups are gone. A benchmark, part of `make bench`, starts two busy jobs of priority 10 and 30 on one CPU and compares how far each got, and times twelve demo jobs four at a time under a 2 GiB budget. It writes which sched_ext scheduler was running, because E3 showed that one can make the weights do nothing.
+
+**The problem.** Plan items F1 to F4 of `docs/v5-scope.md`, and the done criterion "higher priority gets more CPU when the machine is busy, by a measured amount".
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Measure the share inside the sandbox: each busy command counts its loop turns for 8 s and writes the count into its workspace | Taken | Needs no access to the job's cgroup, which the runner removes when the job ends; the count is what the job actually got |
+| Read `cpu.stat` of the job groups | Discarded | The groups are gone when the runner ends; reading them during the run would need a hook in the runner only for the benchmark |
+| Pin the runner to one CPU with `taskset -c 0` (its children inherit it) | Taken | On a machine with free CPUs two jobs would not compete and any weights would give 50:50 |
+| A test that asserts a 3:1 split | Discarded | The development machine's scheduler gives 1:1 (E3); a test that depends on the scheduler would fail for a reason outside norn. The test checks what norn controls (the weight written); the benchmark measures what the kernel does with it |
+| Record the result on a stock kernel from CI's `release` job (Ubuntu) and the Debian VM | Taken | Both run the kernel's own scheduler |
+
+**What this means for the code.** `bench/queue.sh` (new), called by `bench/run.sh`; `bench/summarize.py` writes a section 4 when `queue.json` exists. Test `each_job_runs_in_its_own_cgroup_with_its_weight_under_the_budget` in `tests/queue.rs`.
+
+**Evidence.** The test passes on `nix`. `bench/queue.sh` on the development machine (release build): sched_ext `enabled (lavd_1.1.2_x86_64_unknown_linux_gnu)`; shares of the priority-30 job 0.501, 0.494, 0.488; 12 of 12 demo jobs completed in 2.13 s. Numbers of record go into `docs/results/` only from a full `make bench`.
+
+**Concepts to learn.** CPU affinity (`taskset`); why a benchmark records its scheduler.
+
 ---
 
 ## Still open

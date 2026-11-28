@@ -50,5 +50,18 @@ out += ["## 3. End-to-end demo task", "",
         head, row("Norn: `norn run … fix-demo.toml`", ag), row("direct: `bench/direct-demo.sh`", dr), ""]
 slow = (pct(ag, .5) / pct(dr, .5) - 1) * 100
 out += [f"End-to-end slowdown at p50: {slow:.0f}% ({pct(ag,.5):.0f} ms against {pct(dr,.5):.0f} ms).", ""]
+q = os.path.join(d, "queue.json")
+if os.path.exists(q):
+    import json
+    qd = json.load(open(q))
+    out += ["## 4. The queue (v5)", "",
+            "Two jobs, priority 10 and 30 (`cpu.weight` 100 and 300), each a busy loop of 8 s, started together by one runner pinned to one CPU (`taskset -c 0`). Share = the priority-30 job's loop count over the sum; with the weights followed it would be 0.75, with equal shares 0.50.", "",
+            f"sched_ext scheduler: {qd['sched_ext']}", "",
+            "| repetition | priority 10 | priority 30 | share of priority 30 |", "|---|---|---|---|"]
+    for i, r in enumerate(qd["share"], 1):
+        a, b = r["priority_10"], r["priority_30"]
+        out.append(f"| {i} | {a} | {b} | {b/(a+b):.3f} |")
+    t = qd["throughput"]
+    out += ["", f"Runs under a budget: {t['jobs']} demo jobs, `--max {t['max']} --memory-mb {t['memory_mb']}` (512 MiB each): {t['completed']} completed in {t['seconds']} s.", ""]
 open(os.path.join(d, "summary.md"), "w").write("\n".join(out))
 print("\n".join(out))
