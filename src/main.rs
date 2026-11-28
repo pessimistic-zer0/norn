@@ -81,6 +81,12 @@ enum Cmd {
     },
     /// Refuse a call that is waiting for approval; the same call is then refused every time
     Deny { id: String, approval: String },
+    /// Pause an execution: its run stops before its next call (nothing is
+    /// half done there) and stays stopped until `norn unpause`
+    Pause { id: String },
+    /// Take back a pause. Then `norn run --resume <id>` goes on with it (a
+    /// queue runner does that itself; `norn mcp` at its next call)
+    Unpause { id: String },
     /// End an execution nobody is driving (one made by `norn mcp`): settle a
     /// cut-off call, then write its patch. Then read the patch and `norn apply`
     Finish { id: String },
@@ -464,6 +470,8 @@ fn real_main() -> Result<()> {
             let text = trace::render_run_diff(&trace::Side { id: &a, dir: &da, events: &ea }, &trace::Side { id: &b, dir: &db, events: &eb })?;
             print!("{}", trace::for_terminal(&text));
         }
+        Cmd::Pause { id } => println!("{}", runtime::pause(&state_dir, &id)?),
+        Cmd::Unpause { id } => println!("{}", runtime::unpause(&state_dir, &id)?),
         Cmd::Queue { cmd } => match cmd {
             QueueCmd::Add { repo, policy, script, task, priority, quiet } => {
                 let agent = match (script, task) {

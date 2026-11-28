@@ -78,6 +78,8 @@ struct Open {
     calls: u64,
     /// What each command failed before the first file change (D-145).
     baseline: crate::baseline::Baseline,
+    /// The log's last word is `execution.paused` (D-185).
+    paused: bool,
 }
 
 pub struct Server {
@@ -317,6 +319,24 @@ impl Server {
                 return Ok(Ok(tool_result(&format!("FAILED: norn could not start: {e:#}"), true)));
             }
         };
+        // A safe point: no call is under way between two requests (D-185).
+        // A paused execution answers every call "paused", the way a call
+        // that needs approval answers "waiting".
+        if crate::control::read(&open.gw.dir) == Some(crate::control::Request::Pause) {
+            if !open.paused {
+                open.gw.log.append(EventBody::ExecutionPaused { after_calls: open.calls })?;
+                open.paused = true;
+            }
+            let id = open.gw.dir.id.clone();
+            return Ok(Ok(tool_result(
+                &format!("PAUSED: execution {id} is paused (`norn pause`). Nothing was done. It goes on after the person runs `norn unpause {id}`; send the call again then."),
+                true,
+            )));
+        }
+        if open.paused {
+            open.gw.log.append(EventBody::ExecutionUnpaused { by: "norn mcp".into() })?;
+            open.paused = false;
+        }
         let max = open.gw.policy.limits.max_tool_calls;
         if open.calls >= max {
             return Ok(Ok(tool_result(
@@ -384,7 +404,8 @@ impl Server {
                     let events = gw.log.events()?;
                     let history = crate::recovery::history(&events, &crate::blob::BlobStore::new(&gw.dir.blobs()))?;
                     let baseline = crate::baseline::Baseline::from_log(&events, &history);
-                    return Ok(Open { gw, _lock: lock, calls, baseline });
+                    let paused = crate::log::is_paused(&events);
+                    return Ok(Open { gw, _lock: lock, calls, baseline, paused });
                 }
                 // Another server holds it (a second client on the same
                 // repository): leave it to that one.
@@ -396,7 +417,7 @@ impl Server {
         let (gw, lock) = runtime::create(&opts, &client)?;
         crate::interrupt::serving(&gw.dir.id);
         eprintln!("norn mcp: new execution {} on {}. `norn finish {}` ends it.", gw.dir.id, self.cfg.repo.display(), gw.dir.id);
-        Ok(Open { gw, _lock: lock, calls: 0, baseline: Default::default() })
+        Ok(Open { gw, _lock: lock, calls: 0, baseline: Default::default(), paused: false })
     }
 }
 

@@ -4650,6 +4650,34 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** CPU affinity (`taskset`); why a benchmark records its scheduler.
 
+### D-185 — M29 as built: pause through the same request file as cancel; the paused run's process ends and gives back its slot; whatever goes on writes `execution.unpaused`
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** durability / tooling
+- **ADR:** none
+
+**In plain words.** `norn pause <id>` leaves the word `pause` in the execution's `control` file. The run reads it before it asks its agent for the next action, writes `execution.paused`, and its process ends: nothing is half done, so there is nothing to keep running. A queue job paused this way gives its slot to the next job. `norn unpause <id>` removes the word. Whatever then goes on with the execution writes `execution.unpaused`: `norn run --resume`, a queue runner (which resumes unpaused jobs itself), or `norn mcp` at the client's next call. Through MCP the server stays: every call while paused is answered "PAUSED … nothing was done", like a call waiting for approval, and never reaches the gateway.
+
+**The problem.** Plan items P1 to P3 of `docs/v5-scope.md`, with D-181's answers: pause at a safe point, and the slot given back.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| The paused run's process ends; going on is a resume | Taken | Gives the slot back by itself; the resume path (recovery, then the agent rebuilt from the log) is the most tested path in norn. Recovery after a pause finds nothing to settle (`tool.reconciled`: none, in the test) |
+| The paused process waits, polling the file | Discarded | Holds the slot, the memory and a process for as long as the pause lasts; a runner would have to tell a waiting run from a working one |
+| `norn unpause` writes `execution.unpaused` itself | Discarded | It would need the execution's lock, which `norn mcp` holds for the whole session; the run that goes on holds it anyway |
+| A resume of an execution still paused changes nothing and says so | Taken | Running recovery and the agent only to pause again at once would write events for nothing |
+| A pause asked of an execution nobody runs takes effect at the first safe point after the next resume | Taken | P3: after a crash, recovery runs first, then the pause; nothing new to reconcile |
+| The runner ends when only paused jobs are left | Taken | No daemon (D-181); a later `norn queue run` resumes them once unpaused |
+| `norn pause` takes a queue job's number | Discarded | Pause belongs to executions (also those started by hand and through MCP); `norn queue status` shows each job's execution |
+| Freeze with `cgroup.freeze` | Discarded | D-181, E4 (D-182) |
+
+**What this means for the code.** `control::Request::Pause`, `control::unpause`; `log::is_paused`; events `execution.paused { after_calls }` and `execution.unpaused { by }` (`docs/event-schema.md`; `TYPES` has 21 entries); `runtime::drive` ends with status `paused` (no `execution.finished`); `runtime::resume` writes `execution.unpaused` before `execution.resumed`; `runtime::pause`, `runtime::unpause`; `norn pause`, `norn unpause`; `mcp.rs` answers "PAUSED"; `queue::JobState::Paused` and the event kind `paused`; `norn status` and the timeline show the pause. `docs/event-schema.md` also gains the status `cancelled` (D-183).
+
+**Evidence.** `tests/pause.rs`, 4 tests, pass on `nix`: a run paused during its first call finishes that call, makes no other, ends its process with code 0; a resume while paused writes nothing; after unpause it completes with `execution.paused` < `execution.unpaused` < `execution.resumed` and no reconciled call; a pause asked after a kill at P4 of call 6 takes effect after recovery, and after unpause the patch equals a run that was never stopped; with `--max 1` a paused job's slot went to job 2 (queue events: 1 started, 1 paused, 2 started, 2 ended; later 1 resumed, 1 ended); through MCP two calls answered "PAUSED", nothing written, one `execution.paused`, `execution.unpaused` by `norn mcp`. `cargo clippy --all-targets`: no warnings.
+
+**Concepts to learn.** Safe point; why a stop at a safe point needs no recovery.
+
 ---
 
 ## Still open

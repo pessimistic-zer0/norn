@@ -30,6 +30,7 @@ fn hands_back(body: &EventBody) -> bool {
             | EventBody::ApprovalRefused { .. }
             | EventBody::ToolReconciled { .. }
             | EventBody::ExecutionResumed { .. }
+            | EventBody::ExecutionUnpaused { .. }
     )
 }
 
@@ -74,6 +75,11 @@ pub fn markers(events: &[Event]) -> Vec<(u64, String)> {
             EventBody::ExecutionResumed { by, after_calls } => {
                 let gap = t.zip(prev).map(|(t, p)| format!(", {} after the event before it", fmt_ms(t - p))).unwrap_or_default();
                 out.push((ev.seq, format!("resumed by `{by}` after {after_calls} call(s){gap}")));
+            }
+            EventBody::ExecutionPaused { after_calls } => out.push((ev.seq, format!("paused (`norn pause`) after {after_calls} call(s)"))),
+            EventBody::ExecutionUnpaused { by } => {
+                let gap = t.zip(prev).map(|(t, p)| format!(", {} after the event before it", fmt_ms(t - p))).unwrap_or_default();
+                out.push((ev.seq, format!("unpaused, continued by `{by}`{gap}")));
             }
             EventBody::RecoveryStarted { pending, .. } => {
                 let gap = t.zip(prev).map(|(t, p)| format!(", {} after the event before it", fmt_ms(t - p))).unwrap_or_default();

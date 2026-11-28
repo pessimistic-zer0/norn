@@ -66,6 +66,47 @@ pub fn lock_execution(dir: &ExecDir) -> Result<File> {
     }
 }
 
+/// `norn pause`: leave a pause request for the execution (D-185). Its run
+/// takes it at the next safe point; a run that is not going takes it at
+/// the first safe point after it is resumed.
+pub fn pause(state_dir: &Path, id: &str) -> Result<String> {
+    let dir = ExecDir::new(state_dir, id);
+    let events = crate::log::read_events(&dir.log()).with_context(|| format!("execution {id}"))?;
+    if events.iter().any(|e| matches!(e.body, EventBody::ExecutionFinished { .. })) {
+        bail!("execution {id} has finished; there is nothing to pause");
+    }
+    match crate::control::read(&dir) {
+        Some(crate::control::Request::Cancel) => bail!("execution {id} is being cancelled"),
+        Some(crate::control::Request::Pause) => return Ok(format!("execution {id} is already paused or pausing")),
+        None => {}
+    }
+    crate::control::ask(&dir, crate::control::Request::Pause)?;
+    Ok(if is_locked(&dir) {
+        format!("execution {id} will pause before its next call")
+    } else {
+        format!("execution {id} will stay paused: a resume stops at its first safe point until `norn unpause {id}`")
+    })
+}
+
+/// `norn unpause`: take back a pause request (D-185).
+pub fn unpause(state_dir: &Path, id: &str) -> Result<String> {
+    let dir = ExecDir::new(state_dir, id);
+    let events = crate::log::read_events(&dir.log()).with_context(|| format!("execution {id}"))?;
+    if !crate::control::unpause(&dir)? {
+        bail!("execution {id} is not paused");
+    }
+    let mcp = events.iter().any(|e| matches!(&e.body, EventBody::ExecutionCreated { agent, .. } if agent == "mcp"));
+    Ok(if !crate::log::is_paused(&events) {
+        format!("execution {id}: the pause is taken back before it was reached")
+    } else if mcp {
+        format!("execution {id} is unpaused; its client's next call goes on")
+    } else if crate::queue::job_of(&events).is_some() {
+        format!("execution {id} is unpaused; the queue runner resumes it (start one with `norn queue run` if none is working)")
+    } else {
+        format!("execution {id} is unpaused. Go on with it:  norn run --resume {id}")
+    })
+}
+
 /// Is some process holding the execution's lock right now?
 pub fn is_locked(dir: &ExecDir) -> bool {
     match File::options().write(true).open(dir.lock()) {
@@ -242,6 +283,15 @@ pub fn resume(state_dir: &Path, id: &str, agent: &mut dyn Agent, verbose: bool) 
     let dir = ExecDir::new(state_dir, id);
     let mut log = EventLog::open(&dir.log())?;
     let _lock = lock_execution(&dir)?;
+    // Paused, and the pause not taken back: stay paused, change nothing.
+    let paused = crate::log::is_paused(&log.events()?);
+    if paused && crate::control::read(&dir) == Some(crate::control::Request::Pause) {
+        let calls = crate::log::calls(&log.events()?)?.len() as u64;
+        if verbose {
+            println!("{id}  PAUSED (still). `norn unpause {id}` first, then `norn run --resume {id}`");
+        }
+        return Ok(RunSummary { id: id.into(), status: "paused".into(), calls, patch: dir.patch() });
+    }
     crate::interrupt::recovering(id);
     let report = crate::recovery::recover(&dir, &mut log)?;
     crate::interrupt::running(id);
@@ -258,6 +308,9 @@ pub fn resume(state_dir: &Path, id: &str, agent: &mut dyn Agent, verbose: bool) 
     let mut gw = reopen_gateway(&dir, log, &events)?;
     // Recorded so that the trace can tell a stop and a resume from a slow
     // agent: before 1.3.0 nothing marked it (E2, D-170).
+    if paused {
+        gw.log.append(EventBody::ExecutionUnpaused { by: "norn run --resume".into() })?;
+    }
     gw.log.append(EventBody::ExecutionResumed { by: "norn run --resume".into(), after_calls: history.len() as u64 })?;
     if verbose {
         println!("{id}  RESUMING after {} calls", history.len());
@@ -363,8 +416,22 @@ pub fn drive(gw: &mut Gateway, agent: &mut dyn Agent, mut last: Option<ToolResul
     let mut calls = calls_so_far;
     let (status, summary) = loop {
         // A safe point: the last call is settled and the next not asked for.
-        if crate::control::read(&gw.dir) == Some(crate::control::Request::Cancel) {
-            break ("cancelled".to_string(), "cancelled from outside (`norn queue cancel`) between two calls".to_string());
+        match crate::control::read(&gw.dir) {
+            Some(crate::control::Request::Cancel) => {
+                break ("cancelled".to_string(), "cancelled from outside (`norn queue cancel`) between two calls".to_string());
+            }
+            Some(crate::control::Request::Pause) => {
+                // Nothing is half done here, so the process can simply end;
+                // the execution is resumed like any stopped one (D-185).
+                gw.log.append(EventBody::ExecutionPaused { after_calls: calls })?;
+                crate::interrupt::finished();
+                if verbose {
+                    let id = &gw.dir.id;
+                    println!("{id}  PAUSED after {calls} call(s). Go on with it:  norn unpause {id}   then  norn run --resume {id}");
+                }
+                return Ok(RunSummary { id: gw.dir.id.clone(), status: "paused".into(), calls, patch: gw.dir.patch() });
+            }
+            None => {}
         }
         let action = agent.next_action(last.as_ref());
         // Store the conversation before acting on it, so the log always

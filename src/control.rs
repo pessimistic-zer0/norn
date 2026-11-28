@@ -17,12 +17,16 @@ use crate::workspace::ExecDir;
 pub enum Request {
     /// End the run at the next safe point, as `cancelled` (`norn queue cancel`).
     Cancel,
+    /// Stop at the next safe point and stay stopped until `norn unpause`
+    /// removes the request (`norn pause`, D-185).
+    Pause,
 }
 
 impl Request {
     fn word(self) -> &'static str {
         match self {
             Request::Cancel => "cancel",
+            Request::Pause => "pause",
         }
     }
 }
@@ -41,9 +45,20 @@ pub fn read(dir: &ExecDir) -> Option<Request> {
     read_at(&dir.control())
 }
 
+/// Take back a pause request (`norn unpause`). Only a pause is removed: a
+/// cancel asked meanwhile stays. Returns whether there was one.
+pub fn unpause(dir: &ExecDir) -> Result<bool> {
+    if read(dir) != Some(Request::Pause) {
+        return Ok(false);
+    }
+    std::fs::remove_file(dir.control()).with_context(|| format!("removing {}", dir.control().display()))?;
+    Ok(true)
+}
+
 fn read_at(path: &Path) -> Option<Request> {
     match std::fs::read_to_string(path).ok()?.trim() {
         "cancel" => Some(Request::Cancel),
+        "pause" => Some(Request::Pause),
         _ => None,
     }
 }
@@ -60,6 +75,11 @@ mod tests {
         assert_eq!(read(&dir), None);
         ask(&dir, Request::Cancel).unwrap();
         assert_eq!(read(&dir), Some(Request::Cancel));
+        assert!(!unpause(&dir).unwrap(), "a cancel is not taken back by unpause");
+        ask(&dir, Request::Pause).unwrap();
+        assert_eq!(read(&dir), Some(Request::Pause));
+        assert!(unpause(&dir).unwrap());
+        assert_eq!(read(&dir), None);
         std::fs::write(dir.control(), "launch\n").unwrap();
         assert_eq!(read(&dir), None);
         std::fs::remove_dir_all(&tmp).unwrap();

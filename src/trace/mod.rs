@@ -28,6 +28,9 @@ pub fn execution_state(dir: &ExecDir, events: &[Event]) -> String {
     }
     // An MCP execution is unfinished between sessions by design (D-141).
     let mcp = events.iter().any(|e| matches!(&e.body, EventBody::ExecutionCreated { agent, .. } if agent == "mcp"));
+    if log::is_paused(events) {
+        return if is_locked(dir) { "paused (serving: norn mcp answers \"paused\")".into() } else { "paused (`norn unpause` lets it go on)".into() };
+    }
     match (is_locked(dir), mcp) {
         (true, true) => "serving (norn mcp)".into(),
         (true, false) => "running".into(),

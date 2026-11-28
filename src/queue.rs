@@ -63,6 +63,9 @@ pub enum JobState {
     Queued,
     /// A run was started or resumed under this execution id.
     Running { execution: String },
+    /// Its run stopped at a safe point for `norn pause` and gave back its
+    /// slot; the runner resumes it once `norn unpause` took the pause back.
+    Paused { execution: String },
     /// The run ended; `status` is its `execution.finished` status.
     Ended { execution: String, status: String },
     /// The job could not be run; the reason says why.
@@ -75,6 +78,7 @@ impl JobState {
         match self {
             JobState::Queued => "queued",
             JobState::Running { .. } => "running",
+            JobState::Paused { .. } => "paused",
             JobState::Ended { status, .. } => status,
             JobState::Failed { .. } => "failed",
             JobState::Cancelled { .. } => "cancelled",
@@ -82,7 +86,7 @@ impl JobState {
     }
     pub fn execution(&self) -> Option<&str> {
         match self {
-            JobState::Running { execution } | JobState::Ended { execution, .. } => Some(execution),
+            JobState::Running { execution } | JobState::Paused { execution } | JobState::Ended { execution, .. } => Some(execution),
             JobState::Failed { execution, .. } | JobState::Cancelled { execution } => execution.as_deref(),
             JobState::Queued => None,
         }
@@ -226,6 +230,7 @@ impl Queue {
                     j.starts += 1;
                     j.state = JobState::Running { execution: execution.unwrap_or_default() };
                 }
+                "paused" => j.state = JobState::Paused { execution: execution.unwrap_or_default() },
                 "ended" => j.state = JobState::Ended { execution: execution.unwrap_or_default(), status: detail.unwrap_or_default() },
                 "failed" => j.state = JobState::Failed { execution, reason: detail.unwrap_or_default() },
                 "cancel_asked" => j.cancel_asked = true,
@@ -251,7 +256,7 @@ impl Queue {
                 self.record(id, "cancelled", None, None)?;
                 Ok(format!("job {id} cancelled; it had not started"))
             }
-            JobState::Running { execution } => {
+            JobState::Running { execution } | JobState::Paused { execution } => {
                 if !job.cancel_asked {
                     self.record(id, "cancel_asked", Some(execution), None)?;
                 }
@@ -318,6 +323,10 @@ pub fn exec_state(state_dir: &Path, id: &str) -> ExecState {
     }
 }
 
+fn is_paused_at(state_dir: &Path, id: &str) -> bool {
+    crate::log::read_events(&ExecDir::new(state_dir, id).log()).is_ok_and(|evs| crate::log::is_paused(&evs))
+}
+
 pub struct RunnerOptions {
     /// At most this many runs at once.
     pub max: usize,
@@ -369,6 +378,7 @@ pub fn run(state_dir: &Path, opts: &RunnerOptions) -> Result<()> {
             }
         }
     }
+    let mut noted_paused = std::collections::BTreeSet::new();
 
     loop {
         // Runs that ended since the last look.
@@ -390,6 +400,18 @@ pub fn run(state_dir: &Path, opts: &RunnerOptions) -> Result<()> {
                 let dir = ExecDir::new(state_dir, execution);
                 if dir.root.is_dir() && !dir.control().exists() {
                     crate::control::ask(&dir, crate::control::Request::Cancel)?;
+                }
+            }
+        }
+        // Paused jobs whose pause was taken back (`norn unpause`, or a
+        // cancel, which must run to its safe point to end): resume them.
+        for j in &jobs {
+            if let JobState::Paused { execution } = &j.state {
+                let dir = ExecDir::new(state_dir, execution);
+                if crate::control::read(&dir) != Some(crate::control::Request::Pause) {
+                    pending.entry(j.id).or_insert(Launch::Resume { execution: execution.clone() });
+                } else if opts.verbose && noted_paused.insert(j.id) {
+                    println!("job {}: paused; `norn unpause {execution}` lets it go on", j.id);
                 }
             }
         }
@@ -496,6 +518,16 @@ fn settle(q: &mut Queue, job: &Job, execution: &str, exit: Option<ExitStatus>, v
         q.record(job.id, "ended", Some(execution), Some(status))?;
         say(format!("ended: {status} (execution {execution})"));
         return Ok(None);
+    }
+    // Stopped at a safe point for `norn pause`: it gives back its slot.
+    if state == ExecState::Interrupted && is_paused_at(&q.state_dir, execution) {
+        let dir = ExecDir::new(&q.state_dir, execution);
+        if crate::control::read(&dir) == Some(crate::control::Request::Pause) {
+            q.record(job.id, "paused", Some(execution), None)?;
+            say(format!("paused (execution {execution}); `norn unpause {execution}` lets it go on"));
+            return Ok(None);
+        }
+        return Ok(Some(Launch::Resume { execution: execution.to_string() }));
     }
     if !killed {
         let tail = output_tail(&q.job_dir(job.id).join("out.txt"));

@@ -207,6 +207,22 @@ The agent goes on with an execution that had stopped (D-170). Written after any 
 | `by` | `norn run --resume`, or `norn mcp` (a new session continuing an open execution) |
 | `after_calls` | Number of calls made before the resume |
 
+### `execution.paused`
+
+The run stopped at a safe point, between two calls, because `norn pause` asked it to (D-185). For `norn run` the process ends here; `norn mcp` stays and answers every call "paused" without passing it to the gateway, and writes this event once. Since 1.4.
+
+| Field | Meaning |
+|---|---|
+| `after_calls` | Number of calls made before the pause |
+
+### `execution.unpaused`
+
+A paused execution goes on, after `norn unpause` took the pause back. Written by what continues it, just before it does: for `norn run --resume` before its `execution.resumed`. Since 1.4.
+
+| Field | Meaning |
+|---|---|
+| `by` | `norn run --resume` or `norn mcp` |
+
 ## The end
 
 ### `execution.finished`
@@ -215,7 +231,7 @@ The run ended and its patch was written. Since 0.1.
 
 | Field | Meaning |
 |---|---|
-| `status` | `completed`, or `stopped` (the agent gave up, or a limit was reached) |
+| `status` | `completed`, `stopped` (the agent gave up, or a limit was reached), or since 1.4 `cancelled` (`norn queue cancel`, taken between two calls; D-183) |
 | `summary` | Why it ended, in one line |
 | `patch` | The path of `result.patch` |
 

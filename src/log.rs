@@ -172,6 +172,14 @@ pub enum EventBody {
     /// calls made before. Before 1.3.0 a resume left no event.
     #[serde(rename = "execution.resumed")]
     ExecutionResumed { by: String, after_calls: u64 },
+    /// The run stopped at a safe point because `norn pause` asked it to
+    /// (v5, D-185); its process ended there. Since 1.4.
+    #[serde(rename = "execution.paused")]
+    ExecutionPaused { after_calls: u64 },
+    /// A paused execution goes on: `by` is what continued it
+    /// (`"norn run --resume"`, `"norn mcp"`), after `norn unpause`. Since 1.4.
+    #[serde(rename = "execution.unpaused")]
+    ExecutionUnpaused { by: String },
     #[serde(rename = "execution.finished")]
     ExecutionFinished { status: String, summary: String, patch: Option<String> },
     /// `norn apply` copied the result into a repository (D-108). Written
@@ -183,6 +191,20 @@ pub enum EventBody {
 /// Every event type, in the order of `docs/event-schema.md`. A test checks
 /// that the document describes each one; `type_name` (an exhaustive match)
 /// and the test `types_lists_every_variant` keep this list complete.
+/// Is the execution paused: is its last `execution.paused` later than its
+/// last `execution.unpaused` (D-185)?
+pub fn is_paused(events: &[Event]) -> bool {
+    events
+        .iter()
+        .rev()
+        .find_map(|e| match e.body {
+            EventBody::ExecutionPaused { .. } => Some(true),
+            EventBody::ExecutionUnpaused { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
 pub const TYPES: &[&str] = &[
     "execution.created",
     "workspace.created",
@@ -201,6 +223,8 @@ pub const TYPES: &[&str] = &[
     "tool.reconciled",
     "recovery.completed",
     "execution.resumed",
+    "execution.paused",
+    "execution.unpaused",
     "execution.finished",
     "result.applied",
 ];
@@ -225,6 +249,8 @@ impl EventBody {
             EventBody::ToolReconciled { .. } => "tool.reconciled",
             EventBody::RecoveryCompleted { .. } => "recovery.completed",
             EventBody::ExecutionResumed { .. } => "execution.resumed",
+            EventBody::ExecutionPaused { .. } => "execution.paused",
+            EventBody::ExecutionUnpaused { .. } => "execution.unpaused",
             EventBody::ExecutionFinished { .. } => "execution.finished",
             EventBody::ResultApplied { .. } => "result.applied",
         }
@@ -652,17 +678,21 @@ mod tests {
             | EventBody::ToolReconciled { .. }
             | EventBody::RecoveryCompleted { .. }
             | EventBody::ExecutionResumed { .. }
+            | EventBody::ExecutionPaused { .. }
+            | EventBody::ExecutionUnpaused { .. }
             | EventBody::ExecutionFinished { .. }
             | EventBody::ResultApplied { .. } => TYPES.contains(&b.type_name()),
         };
         let samples = [
             EventBody::AgentMessage { message: Value::Null, usage: None },
             EventBody::ExecutionResumed { by: "x".into(), after_calls: 0 },
+            EventBody::ExecutionPaused { after_calls: 0 },
+            EventBody::ExecutionUnpaused { by: "x".into() },
             EventBody::RecoveryCompleted { reconciled: 0, duration_ms: 0 },
             EventBody::ResultApplied { target: "t".into(), changes: vec![] },
         ];
         assert!(samples.iter().all(all));
-        assert_eq!(TYPES.len(), 19, "one entry per variant, no repeats");
+        assert_eq!(TYPES.len(), 21, "one entry per variant, no repeats");
         let mut sorted = TYPES.to_vec();
         sorted.sort();
         sorted.dedup();
