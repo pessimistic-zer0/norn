@@ -59,6 +59,8 @@ fn bench(c: &mut Criterion) {
         repo: root().join("examples/demo-repo"),
         policy: root().join("policies").join(format!("{preset}.toml")),
         verbose: false,
+        execution_id: None,
+        job: None,
     };
     let script: Script = toml::from_str("task = \"bench\"\n[[step]]\ntool = \"fs.list\"\npath = \".\"\n").unwrap();
     let (mut gw, _lock) = runtime::create(&opts, &ScriptedAgent::new(script)).expect("creating an execution");

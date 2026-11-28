@@ -48,6 +48,13 @@ enum Cmd {
         /// Print only the execution id
         #[arg(long, short)]
         quiet: bool,
+        /// Use this id for the new execution (it must not exist yet). The
+        /// queue runner sets it, having recorded it first
+        #[arg(long, value_name = "ID", conflicts_with = "resume")]
+        execution_id: Option<String>,
+        /// The queue job this run is for (set by `norn queue run`)
+        #[arg(long, value_name = "N", conflicts_with = "resume")]
+        job: Option<u64>,
     },
     /// Serve the tools to an MCP client (Claude Code, Cursor, …) over standard
     /// input and output. Continues the unfinished MCP execution of this
@@ -139,6 +146,12 @@ enum Cmd {
     },
     /// Compare two executions: calls, results, time, tokens, patches
     Diff { a: String, b: String },
+    /// A queue of runs: add jobs, then `norn queue run` starts them, at
+    /// most K at a time, and after a crash goes on where the record says
+    Queue {
+        #[command(subcommand)]
+        cmd: QueueCmd,
+    },
     /// Find calls across all executions
     Search {
         /// Only calls of this tool (fs.read, exec, ...)
@@ -205,6 +218,48 @@ enum GraphForm {
     Dot,
 }
 
+#[derive(Subcommand)]
+enum QueueCmd {
+    /// Add a job: a run to start later. The policy and script are copied now
+    Add {
+        /// The repository to work on (it is copied, never changed)
+        #[arg(long)]
+        repo: PathBuf,
+        /// Policy file (see policies/)
+        #[arg(long)]
+        policy: PathBuf,
+        /// The scripted agent with this script
+        #[arg(long, conflicts_with = "task", required_unless_present = "task")]
+        script: Option<PathBuf>,
+        /// The LLM agent with this task (NORN_LLM_* are read when the job starts)
+        #[arg(long)]
+        task: Option<String>,
+        /// 1 to 100: higher starts first and gets more CPU when the machine is busy
+        #[arg(long, default_value_t = norn::queue::DEFAULT_PRIORITY)]
+        priority: u32,
+        /// Print only the job number
+        #[arg(long, short)]
+        quiet: bool,
+    },
+    /// Start queued jobs, at most --max at a time, until none is left
+    Run {
+        /// Runs at once
+        #[arg(long, default_value_t = 1)]
+        max: usize,
+        /// All running jobs together within this many MiB: a job starts only
+        /// if its policy's limits.memory_mb fits in what is left
+        #[arg(long, value_name = "MIB")]
+        memory_mb: Option<u64>,
+        /// Print nothing while running
+        #[arg(long, short)]
+        quiet: bool,
+    },
+    /// List the jobs and their states
+    Status,
+    /// Drop a queued job, or stop a running one before its next call
+    Cancel { job: u64 },
+}
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum AgentKind {
     Scripted,
@@ -230,7 +285,7 @@ fn real_main() -> Result<()> {
         norn::sandbox::ns::helper_main(&args[2]);
     }
     let cli = Cli::parse();
-    if matches!(cli.cmd, Cmd::Run { .. } | Cmd::Check { .. } | Cmd::Mcp { .. }) {
+    if matches!(cli.cmd, Cmd::Run { .. } | Cmd::Check { .. } | Cmd::Mcp { .. } | Cmd::Queue { cmd: QueueCmd::Run { .. } }) {
         enter_delegated_scope();
     }
     if matches!(cli.cmd, Cmd::Run { .. } | Cmd::Recover { .. } | Cmd::Mcp { .. } | Cmd::Finish { .. }) {
@@ -261,9 +316,9 @@ fn real_main() -> Result<()> {
                 println!("{}", summary.id);
             }
         }
-        Cmd::Run { repo, policy, agent, script, task, quiet, resume: None } => {
+        Cmd::Run { repo, policy, agent, script, task, quiet, resume: None, execution_id, job } => {
             let (Some(repo), Some(policy)) = (repo, policy) else { bail!("--repo and --policy are required") };
-            let opts = RunOptions { state_dir, repo, policy, verbose: !quiet };
+            let opts = RunOptions { state_dir, repo, policy, verbose: !quiet, execution_id, job };
             let summary = match agent {
                 AgentKind::Scripted => {
                     let Some(script) = script else { bail!("--agent scripted needs --script <file>") };
@@ -409,6 +464,26 @@ fn real_main() -> Result<()> {
             let text = trace::render_run_diff(&trace::Side { id: &a, dir: &da, events: &ea }, &trace::Side { id: &b, dir: &db, events: &eb })?;
             print!("{}", trace::for_terminal(&text));
         }
+        Cmd::Queue { cmd } => match cmd {
+            QueueCmd::Add { repo, policy, script, task, priority, quiet } => {
+                let agent = match (script, task) {
+                    (Some(script), _) => norn::queue::JobAgent::Scripted { script },
+                    (None, Some(task)) => norn::queue::JobAgent::Llm { task },
+                    (None, None) => bail!("give --script <file> or --task \"...\""),
+                };
+                let id = norn::queue::Queue::open(&state_dir)?.add(&norn::queue::NewJob { repo, policy, agent, priority })?;
+                if quiet {
+                    println!("{id}");
+                } else {
+                    println!("job {id} queued; `norn queue run` starts it");
+                }
+            }
+            QueueCmd::Run { max, memory_mb, quiet } => {
+                norn::queue::run(&state_dir, &norn::queue::RunnerOptions { max, memory_mb, verbose: !quiet })?;
+            }
+            QueueCmd::Status => print!("{}", norn::queue::render_status(&norn::queue::Queue::open(&state_dir)?)?),
+            QueueCmd::Cancel { job } => println!("{}", norn::queue::Queue::open(&state_dir)?.cancel(job)?),
+        },
         Cmd::Search { tool, path, outcome, since } => {
             let outcome = outcome.as_deref().map(trace::Outcome::parse).transpose()?;
             print!("{}", trace::for_terminal(&trace::search(&state_dir, &trace::Query { tool, path, outcome, since })?));

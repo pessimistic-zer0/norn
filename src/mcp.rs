@@ -391,7 +391,7 @@ impl Server {
                 Err(e) => eprintln!("norn mcp: not continuing {id}: {}", crate::terminal::for_terminal(&format!("{e:#}"))),
             }
         }
-        let opts = RunOptions { state_dir: self.cfg.state_dir.clone(), repo: self.cfg.repo.clone(), policy: self.cfg.policy.clone(), verbose: false };
+        let opts = RunOptions { state_dir: self.cfg.state_dir.clone(), repo: self.cfg.repo.clone(), policy: self.cfg.policy.clone(), verbose: false, execution_id: None, job: None };
         let client = McpClient { name: self.client.get("name").and_then(Value::as_str).unwrap_or("an MCP client").to_string() };
         let (gw, lock) = runtime::create(&opts, &client)?;
         crate::interrupt::serving(&gw.dir.id);

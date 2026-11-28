@@ -65,6 +65,10 @@ impl ExecDir {
     pub fn patch(&self) -> PathBuf {
         self.root.join("result.patch")
     }
+    /// A request to the run from outside, read at a safe point (`control.rs`).
+    pub fn control(&self) -> PathBuf {
+        self.root.join("control")
+    }
 }
 
 /// All execution ids under a state dir, oldest first (ids start with the time).
@@ -182,6 +186,15 @@ pub fn new_execution_id() -> String {
     let seed = format!("{}-{}", now.as_nanos(), std::process::id());
     let hash = crate::blob::content_hash(seed.as_bytes());
     format!("{}-{}-{}", &digits[..8], &digits[8..17], &hash[7..13])
+}
+
+/// Check an execution id given from outside (the queue runner's `--execution-id`):
+/// it becomes a folder name, so only letters, digits and `-`, and not too long.
+pub fn check_execution_id(id: &str) -> Result<()> {
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || id.starts_with('-') {
+        anyhow::bail!("execution id {id:?}: use 1 to 64 letters, digits and `-`, not starting with `-`");
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default)]

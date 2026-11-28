@@ -768,6 +768,7 @@ pub fn execution_stopped_in_setup(t: &TestEnv, repo: &Path, agent: &str) -> Stri
         policy_hash: "sha256:0".into(),
         agent: agent.into(),
         task: "t".into(),
+        job: None,
     })
     .unwrap();
     id

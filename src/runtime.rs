@@ -23,6 +23,11 @@ pub struct RunOptions {
     pub policy: PathBuf,
     /// Print one line per call while running.
     pub verbose: bool,
+    /// The id for the new execution, chosen by the queue runner and recorded
+    /// before the run starts (D-182). None: a new id is made here.
+    pub execution_id: Option<String>,
+    /// The queue job this run is for, written into `execution.created`.
+    pub job: Option<u64>,
 }
 
 pub struct RunSummary {
@@ -106,10 +111,19 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
     let secrets = crate::secrets::Secrets::load(&policy)?;
     let sandbox = prepare_sandbox()?;
 
-    let id = workspace::new_execution_id();
+    let id = match &opts.execution_id {
+        Some(id) => {
+            workspace::check_execution_id(id)?;
+            id.clone()
+        }
+        None => workspace::new_execution_id(),
+    };
     crate::interrupt::running(&id);
     let dir = ExecDir::new(&opts.state_dir, &id);
-    std::fs::create_dir_all(&dir.root).with_context(|| format!("creating {}", dir.root.display()))?;
+    std::fs::create_dir_all(dir.root.parent().unwrap_or(&opts.state_dir)).with_context(|| format!("creating {}", opts.state_dir.display()))?;
+    // A chosen id must be new: the folder is made here, never reused, so a
+    // run can never write into another run's execution.
+    std::fs::create_dir(&dir.root).with_context(|| format!("creating {}", dir.root.display()))?;
     let lock = lock_execution(&dir)?;
     std::fs::write(dir.policy(), &policy_text)?;
     let mut log = EventLog::create(&dir.log())?;
@@ -120,6 +134,7 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
         policy_hash: content_hash(policy_text.as_bytes()),
         agent: agent.kind().into(),
         task: agent.task(),
+        job: opts.job,
     })?;
     if opts.verbose {
         println!("{id}  RUNNING  policy {}  agent {}", policy.name, agent.kind());
@@ -347,6 +362,10 @@ pub fn drive(gw: &mut Gateway, agent: &mut dyn Agent, mut last: Option<ToolResul
     let max_calls = gw.policy.limits.max_tool_calls;
     let mut calls = calls_so_far;
     let (status, summary) = loop {
+        // A safe point: the last call is settled and the next not asked for.
+        if crate::control::read(&gw.dir) == Some(crate::control::Request::Cancel) {
+            break ("cancelled".to_string(), "cancelled from outside (`norn queue cancel`) between two calls".to_string());
+        }
         let action = agent.next_action(last.as_ref());
         // Store the conversation before acting on it, so the log always
         // holds the message that led to a call (ADR 0005). The assistant

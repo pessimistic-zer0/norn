@@ -79,6 +79,10 @@ pub enum EventBody {
         policy_hash: String,
         agent: String,
         task: String,
+        /// The queue job this run was started for (v5, D-182); absent for a
+        /// run started by hand and in every log written before 1.4.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job: Option<u64>,
     },
     #[serde(rename = "workspace.created")]
     WorkspaceCreated {

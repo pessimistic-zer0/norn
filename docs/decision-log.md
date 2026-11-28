@@ -4594,6 +4594,37 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** `PR_SET_PDEATHSIG`; cgroup v2 `cgroup.freeze`, `memory.events` (`oom_kill`), `cpu.stat`; sched_ext.
 
+### D-183 — M27 as built: a queue in SQLite with events per job, a runner that settles from the record, cancel at a safe point through a file in the execution's folder
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** durability / tooling
+- **ADR:** none
+
+**In plain words.** `norn queue add` writes a job (its policy and script copied in) to `queue/queue.db`. `norn queue run --max K` starts jobs by priority, then age, each as `norn run` in a cgroup of its own, and ends when nothing is left. Every start is recorded before it happens. A runner that starts again settles each job from its execution's record: ended, never begun (start it), cut off in setup (start it under a new id), or cut off later (resume it). `norn queue cancel` drops a queued job, or leaves a request that a running one reads between two calls, so it ends `cancelled` with nothing half done.
+
+**The problem.** Plan items Q1 to Q5 of `docs/v5-scope.md`.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Two tables: `jobs` (fixed at add) and append-only `events`; the state read from the events | Taken | The event log's pattern; a state column would be a second truth to keep in step |
+| A state column updated in place | Discarded | Loses the history; a crash between two updates leaves no trace of which came first |
+| A job's policy and script copied into `queue/jobs/<n>/` at add | Taken | A later edit of the file does not change a job already queued |
+| Cancel of a running job by a one-word file `control` in the execution's folder, read by `drive` before each action, never deleted | Taken | A safe point needs no recovery; the request survives a crash and a resume, without a record of its own. The folder is never visible in the sandbox (design rule 9) |
+| Cancel by a signal | Discarded | norn stops at once on a signal, like `kill -9` (D-106): the run would be interrupted, not ended |
+| A new status `cancelled` for `execution.finished` | Taken | `status` is free text; the views show it as it is |
+| A child that exits with its own error (code 1 to 127) marks the job failed; a signal or a code of 128 or more means "start or resume again" | Taken | The same run would fail the same way again; a kill is what recovery is for. Capped at 10 starts per job |
+| Strict order for admission: if the next job does not fit now, none after it starts | Taken | Otherwise small jobs could pass a large one for ever. A job that can never fit (limit above `--memory-mb`) is skipped with a note and stays queued |
+| The runner polls its children every 100 ms (`try_wait`) | Taken | One thread, no async runtime (CLAUDE.md); a tenth of a second is nothing next to a run |
+| `norn run --execution-id` makes its folder with `create_dir`, so an existing one stops it | Taken | A chosen id can never let a run write into another execution |
+| The runner says when a sched_ext scheduler is running | Taken | E3: priorities may then not change CPU shares (D-182) |
+
+**What this means for the code.** `src/queue.rs` (new), `src/control.rs` (new); `RunOptions::execution_id`, `job`; `execution.created` gets optional `job` (`docs/event-schema.md`); `norn queue add/run/status/cancel`, `norn run --execution-id --job`; crash points `Q1` to `Q5` for the runner (`src/queue.rs`); `tests/queue.rs` (6 tests). Tests that build `execution.created` by hand (`tests/hardening.rs`, `tests/mcp.rs`) give `job: None`.
+
+**Evidence.** `systemd-run --user --scope -p Delegate=yes cargo test --test queue`: 6 passed. With `NORN_QUEUE_KILL_RUNS=4`, the kill cells: Q1 to Q4 12 cells each, 12 killed; Q5 12 cells, 9 killed (3 runs ended before the delay); 19 runs resumed after the restarts; every job `completed` with one execution that made calls and the reference patch; no process outlived its runner. `nix develop -c make test`: 301 passed, 0 failed. `cargo clippy --all-targets`: no warnings.
+
+**Concepts to learn.** `Command::pre_exec`; `flock`; strict and backfilling admission.
+
 ---
 
 ## Still open

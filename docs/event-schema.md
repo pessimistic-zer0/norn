@@ -39,6 +39,7 @@ The first event of every log. Since 0.1.
 | `policy_hash` | `sha256:` of the policy text; the text itself is saved as `policy.toml` beside the log |
 | `agent` | `scripted`, `llm` or `mcp` |
 | `task` | The task text (for `mcp`: `MCP session (<client name>)`) |
+| `job` | Since 1.4, only for a run started by `norn queue run`: the queue job's number (D-182) |
 
 ### `workspace.created`
 

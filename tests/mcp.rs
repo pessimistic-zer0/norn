@@ -384,6 +384,7 @@ fn an_execution_stopped_during_setup_does_not_block_new_sessions() {
         policy_hash: "sha256:0".into(),
         agent: "mcp".into(),
         task: "t".into(),
+        job: None,
     })
     .unwrap();
     drop(log);
