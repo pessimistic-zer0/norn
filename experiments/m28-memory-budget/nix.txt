@@ -1,0 +1,36 @@
+#### try 1
+== job-1: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  killed by signal 9, 0.1s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.rjK4og/tmp.sDW3UgB1Ly/executions/20261128-231913107-2e8922/result.patch
+== job-2: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  exit 0, 3.2s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.rjK4og/tmp.sDW3UgB1Ly/executions/20261128-231913108-5b9a81/result.patch
+== jobs/memory.events: low 0 high 0 max 61 oom 2 oom_kill 1 oom_group_kill 0 sock_throttled 0 
+== job-1/memory.events: low 0 high 0 max 0 oom 0 oom_kill 1 oom_group_kill 0 sock_throttled 0 
+== job-2/memory.events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 
+#### try 2
+== job-1: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  killed by signal 9, 0.1s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.tSES81/tmp.feFZTnbgbb/executions/20261128-231916585-c92f55/result.patch
+== job-2: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  killed by signal 9, 0.1s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.tSES81/tmp.feFZTnbgbb/executions/20261128-231916586-9a6419/result.patch
+== jobs/memory.events: low 0 high 0 max 85 oom 3 oom_kill 2 oom_group_kill 0 sock_throttled 0 
+== job-1/memory.events: low 0 high 0 max 0 oom 0 oom_kill 1 oom_group_kill 0 sock_throttled 0 
+== job-2/memory.events: low 0 high 0 max 0 oom 0 oom_kill 1 oom_group_kill 0 sock_throttled 0 
+#### try 3
+== job-1: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  killed by signal 9, 0.1s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.khnfN3/tmp.JHJ1g9OWw1/executions/20261128-231916979-61fc93/result.patch
+== job-2: norn exit 0
+  #1   exec     python3 -c import time; b = bytearray(2… allow  killed by signal 9, 0.1s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.khnfN3/tmp.JHJ1g9OWw1/executions/20261128-231916980-8927ac/result.patch
+== jobs/memory.events: low 0 high 0 max 95 oom 3 oom_kill 2 oom_group_kill 0 sock_throttled 0 
+== job-1/memory.events: low 0 high 0 max 0 oom 0 oom_kill 1 oom_group_kill 0 sock_throttled 0 
+== job-2/memory.events: low 0 high 0 max 0 oom 0 oom_kill 1 oom_group_kill 0 sock_throttled 0 

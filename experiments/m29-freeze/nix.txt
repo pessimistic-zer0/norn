@@ -1,0 +1,12 @@
+== freeze 2 s
+frozen after 0.00 s; state of norn: S
+norn exit 0, whole run 4.1 s
+  #1   exec     python3 -c import time; time.sleep(4); … allow  exit 0, 4.0s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.YFeNHQ/tmp.omJhj1Lcql/executions/20261128-231830095-7e87e0/result.patch
+== freeze 15 s
+frozen after 0.01 s; state of norn: S
+norn exit 0, whole run 16.1 s
+  #1   exec     python3 -c import time; time.sleep(4); … allow  timed out, 16.0s
+  #2   fs.read  src/stats.py                             allow  554 bytes
+  no changes; empty patch: /tmp/nix-shell.2SCSgd/tmp.2wd9aO58hd/executions/20261128-231834354-62b58c/result.patch

@@ -1,0 +1,23 @@
+warning: Git tree '/home/zer0/Desktop/agentos' is dirty
+scope: /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p1544875-i5752391.scope
+controllers on for the scope's children
+--- 1. can the delegated scope's own limit files be written?
+memory.max on the scope: written (999997440)
+cpu.weight on the scope: written (100)
+--- 2. an intermediate 'jobs' group with memory.max, and job-1 under it
+controllers on for jobs' children
+jobs/memory.max = 536870912
+job-1/cpu.weight = 300
+job-1 controllers: cpu memory pids
+--- 3. norn run started inside job-1, self-start allowed (NORN_IN_SCOPE unset)
+norn's cgroup while running: (already ended)
+exit 0
+20261128-231321004-fff246  COMPLETED  script finished after 7 steps
+  patch: /tmp/nix-shell.bQsODM/tmp.UJOup6UJ5y/executions/20261128-231321004-fff246/result.patch
+norn-runtime
+--- 4. the same with NORN_IN_SCOPE=1 (no self-start)
+exit 0
+  #7   exec     pytest -q                                allow  exit 0, 0.2s
+20261128-231322041-437316  COMPLETED  script finished after 7 steps
+  patch: /tmp/nix-shell.bQsODM/tmp.IKiIaaQsfv/executions/20261128-231322041-437316/result.patch
+norn-runtime

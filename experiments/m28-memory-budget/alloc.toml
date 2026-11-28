@@ -1,0 +1,9 @@
+task = "E5: hold 200 MB for 3 s, then a read"
+
+[[step]]
+tool = "exec"
+argv = ["python3", "-c", "import time; b = bytearray(200 * 1024 * 1024); b[::4096] = b'x' * (len(b) // 4096); time.sleep(3); print('held')"]
+
+[[step]]
+tool = "fs.read"
+path = "src/stats.py"

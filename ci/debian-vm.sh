@@ -9,6 +9,8 @@
 #
 #   ci/debian-vm.sh            Debian 12 "bookworm" (kernel 6.1)
 #   DEBIAN=13 ci/debian-vm.sh  Debian 13 "trixie"
+#   VM_COMMAND='…' ci/debian-vm.sh   run that command in the copied repository
+#                              instead of `make test` (an experiment, D-182)
 #
 # Needs on the host: qemu-system-x86_64, qemu-img, /dev/kvm, ssh, curl,
 # python3. Downloads about 350 MB the first time (kept in $CACHE). Nothing
@@ -83,6 +85,15 @@ vm 'curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
 
 echo "== copying the repository (tracked files, as they are in the working tree)"
 git ls-files -z | tar --null -T - -cf - | vm 'mkdir -p norn && tar -C norn -xf -'
+
+if [ -n "${VM_COMMAND:-}" ]; then
+  echo "== $VM_COMMAND"
+  set +e
+  vm ". ~/.cargo/env; cd norn && $VM_COMMAND" 2>&1 | tee "$WORK/command.log"
+  status=${PIPESTATUS[0]}
+  vm 'sudo poweroff' 2>/dev/null || true
+  exit "$status"
+fi
 
 echo "== make test, preset fhs"
 set +e

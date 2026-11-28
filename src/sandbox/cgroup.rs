@@ -61,6 +61,13 @@ fn systemd_says_not_delegated(unit: &str) -> bool {
     !answers.is_empty() && answers.iter().all(|a| a == "no") 
 }
 
+/// True if a cgroup's folder name is the name of a systemd unit. systemd
+/// gives its units' groups these suffixes; a group that some program made
+/// below a delegated unit has whatever name that program chose.
+fn is_systemd_unit(name: &str) -> bool {
+    [".scope", ".service", ".slice"].iter().any(|s| name.len() > s.len() && name.ends_with(s))
+}
+
 impl CgroupRoot {
     /// Find the delegated group and prepare it: move every process in it into
     /// a leaf child, then enable the memory, pids and cpu controllers for
@@ -84,7 +91,11 @@ impl CgroupRoot {
         // such as a terminal's would move that scope's processes around and
         // then fail later, half-way through a run (Findings, 2026-11-11).
         // If systemd cannot be asked (no systemctl), the probe below decides.
-        if let Some(unit) = dir.file_name().and_then(|n| n.to_str()) {
+        // Only a group that is a systemd unit (`….scope`, `….service`, …)
+        // can be asked: `systemctl show` answers `Delegate=no` for a name it
+        // does not know, such as a child group that the queue runner made
+        // for one job inside its own delegated scope (D-182, E2).
+        if let Some(unit) = dir.file_name().and_then(|n| n.to_str()).filter(|n| is_systemd_unit(n)) {
             if systemd_says_not_delegated(unit) {
                 return Err(not_delegated(format!("systemd reports Delegate=no for {unit}")));
             }
@@ -244,5 +255,22 @@ impl ExecCgroup {
             }
         }
         fs::remove_dir(&self.dir).with_context(|| format!("removing cgroup {}", self.dir.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_systemd_unit;
+
+    #[test]
+    fn only_unit_names_are_asked_of_systemd() {
+        assert!(is_systemd_unit("run-p1543954-i5756008.scope"));
+        assert!(is_systemd_unit("norn-12-345.scope"));
+        assert!(is_systemd_unit("user@1000.service"));
+        assert!(is_systemd_unit("app.slice"));
+        // Groups the queue runner makes for its jobs (D-182).
+        assert!(!is_systemd_unit("job-1"));
+        assert!(!is_systemd_unit("jobs"));
+        assert!(!is_systemd_unit(".scope"));
     }
 }

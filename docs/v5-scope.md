@@ -29,7 +29,7 @@ Today every `norn run` is a process of its own. Several can run at once, but not
 |---|---|---|
 | Q1 | `norn queue add --repo R --policy P (--script S \| --task T) [--priority N]`: a job, written to `queue.db` in the state folder | SQLite, like the event log; append-only events per job |
 | Q2 | `norn queue run [--max K]`: takes queued jobs by priority, then age; starts each as `norn run` | One runner per state folder, held by a lock like an execution's |
-| Q3 | Before a job's run starts, its start is recorded (intent before effect, design rule 3); the run records its job id in `execution.created` | So after a crash the runner finds each job's execution by the job id, never by guessing |
+| Q3 | Before a job's run starts, its start is recorded (intent before effect, design rule 3); the run records its job id in `execution.created` | So after a crash the runner finds each job's execution by the job id, never by guessing. *D-182: the runner chooses the execution id and records it; after a crash it opens that folder. The `job` field stays, for the views* |
 | Q4 | A runner that starts again reconciles: a job recorded as started whose execution is interrupted is resumed (`norn run --resume`); one whose execution finished is marked done; one with no execution was never started and is started | The same rule as for an uncertain call: settle from the record, then go on |
 | Q5 | `norn queue status`, `norn queue cancel <job>` (a queued job is dropped; a running one is stopped at its next safe point) | |
 
@@ -38,7 +38,7 @@ Today every `norn run` is a process of its own. Several can run at once, but not
 | # | Item | Notes |
 |---|---|---|
 | F1 | `--max K` running jobs, and `--memory-mb M`: a job starts only if its policy's `limits.memory_mb` fits in what is left of M | The budget is the policies' own limits, which the sandbox already enforces per call |
-| F2 | Each running job in its own cgroup under the runner's, with `cpu.weight` from its priority | Experiment E2 and E3. Commands inside keep their per-call cgroups, now one level deeper |
+| F2 | Each running job in its own cgroup under the runner's, with `cpu.weight` from its priority | Experiment E2 and E3. Commands inside keep their per-call cgroups, now one level deeper. *D-182: `norn run` asks systemd only about unit names, else it left the job's group; a sched_ext scheduler may ignore weights, and the runner says so* |
 | F3 | The runner's cgroup gets `memory.max` = M, so the jobs together cannot exceed the budget | E5: what the kernel does when they try |
 | F4 | A benchmark from the spec's list: executions sustained under a fixed budget, and how CPU time is shared between priorities | `docs/results/`; a number only if a script produces it |
 

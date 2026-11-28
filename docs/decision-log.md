@@ -4564,6 +4564,36 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** None new; see D-179.
 
+### D-182 — After E1 to E5: the runner records the execution id it chose; children die with it; systemd is asked only about unit names; pause at a safe point; admission by the policies' limits
+- **Date:** 2026-11-29
+- **Status:** Taken (adds to D-181)
+- **Area:** scope / sandbox / durability
+- **ADR:** none
+
+**In plain words.** Five experiments before building v5. (1) The runner chooses each run's execution id and writes it down before it starts the run; after a crash it opens that one folder, instead of searching for "the run of job 7". The run still records its job in `execution.created`, for the views. (2) Each run started by the runner dies when the runner dies (`PR_SET_PDEATHSIG`), so a new runner never finds an old run still working. (3) `norn run` refused to work inside a child cgroup made by the runner, because it asked systemd about the folder's name and systemd says `Delegate=no` for any name it does not know; now systemd is asked only when the name is a systemd unit. (4) Freezing a run mid-command turns the frozen time into lost call time, so pause stays at a safe point between calls, as D-181 chose. (5) When jobs together go past a shared memory limit, the kernel kills the biggest process, by size and not by priority; so the runner admits a job only if its policy's memory limit fits in what is left, and the kernel limit is a backstop.
+
+**The problem.** The v5 plan rested on five open questions (`docs/v5-scope.md` §4).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| The runner chooses the execution id (`norn run --execution-id X`) and records it before the start | Taken | E1: 500 kills at five points, 0 jobs lost, 0 started twice; a restart reads one folder |
+| Find a job's execution afterwards by the `job` field in the logs | Discarded as the mechanism | A run cut off before writing `execution.created` leaves a folder with no field; it would need a search and a guess. The field is still written (Q3) |
+| `PR_SET_PDEATHSIG = SIGKILL` on each child, with a check of the parent after setting it | Taken | A child alive after its runner would meet the next runner's resume on the same execution; the lock (`lock_execution`) would refuse the second, but the job would wait or fail for nothing |
+| Kill every process in the runner's old cgroup at restart | Discarded | `norn queue run` starts itself in a new scope each time (D-105), so the old group is not reachable; and several runners may share a scope |
+| Ask systemd only about names ending `.scope`, `.service`, `.slice`; the probe decides for others | Taken | E2: `systemctl --user show job-1 -p Delegate --value` prints `no` with exit 0; before the change `norn run` refused in `job-1`, or (self-start) left it for a new scope, out of reach of the job's limits. After: it stays, per-call groups one level deeper |
+| Jobs under an intermediate group `norn-queue-<pid>` made by the runner | Taken | Limits on a group the runner made do not depend on what systemd hands over; one group per runner, as tests run several runners in one scope |
+| Freeze with `cgroup.freeze` for pause | Discarded (D-181), confirmed | E4: a 4 s command frozen 15 s ended "timed out, 16.0s"; the call timeout is wall-clock time |
+| Admission by the sum of the policies' `limits.memory_mb`, `memory.max` on the jobs' group as a backstop, swap off there | Taken | E5: 300 MiB budget, two 200 MB commands: the kernel killed one or both commands (never norn), recorded as "killed by signal 9" |
+| Rely on the kernel limit alone | Discarded | E5: what it kills is chosen by size, sometimes both jobs lose their command |
+| Promise fair share by `cpu.weight` everywhere | Discarded | E3: on the development machine weights 100 and 300 gave 0.497 to 0.501 of the CPU to the heavier group: a sched_ext scheduler (`scx_lavd`) replaces the kernel's own and ignores weights. The runner says so when one is running; the measurement on a stock kernel is M28's |
+
+**What this means for the code.** `src/sandbox/cgroup.rs`: `is_systemd_unit`, used before asking systemd. `ci/debian-vm.sh`: `VM_COMMAND` runs one command in the VM instead of `make test`. The queue (M27, D-183) is built on (1), (2) and (5).
+
+**Evidence.** `experiments/m27-queue-kill/NOTES.md` (`result.txt`: R1 to R5, 100 runs each, 100 killed, 0 lost, 0 twice); `experiments/m28-cgroup-nesting/NOTES.md` (`after-fix.txt`); `experiments/m28-cpu-weight/NOTES.md` (`nix.txt`); `experiments/m29-freeze/NOTES.md` (`nix.txt`: 2 s frozen, `exit 0, 4.0s`; 15 s, `timed out, 16.0s`); `experiments/m28-memory-budget/NOTES.md` (`nix.txt`, three tries). Unit test `only_unit_names_are_asked_of_systemd`.
+
+**Concepts to learn.** `PR_SET_PDEATHSIG`; cgroup v2 `cgroup.freeze`, `memory.events` (`oom_kill`), `cpu.stat`; sched_ext.
+
 ---
 
 ## Still open
@@ -4690,6 +4720,9 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-28 | `norn trace --call` would have printed a sandboxed command's output raw to the person's terminal; found while writing the threat model, before release (D-175) | Writing down what could go wrong, even for a feature that only reads, still finds things: the reader is a terminal |
 
 ---
+| 2026-11-29 | `norn run` inside a child cgroup made by another program refused ("systemd reports Delegate=no for job-1"), or with self-start moved itself to a scope of its own; `systemctl show` answers `Delegate=no` for any unknown name (E2, D-182) | A "no" from a tool can mean "I do not know this"; check what a tool says about something it has never heard of |
+| 2026-11-29 | `cpu.weight` 100 against 300 gave a 50:50 split on the development machine: the `scx_lavd` sched_ext scheduler ignores cgroup weights (E3, D-182) | A kernel setting is a request to whichever scheduler runs; record the scheduler with any CPU measurement |
+| 2026-11-29 | A run frozen with `cgroup.freeze` for 15 s during a 4 s command ended "timed out": frozen time counts against a wall-clock timeout (E4, D-182) | Freezing is not invisible to a program that watches the clock |
 
 ## Glossary
 
@@ -4814,3 +4847,5 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Span link (OpenTelemetry) | A relation from one span to another that is not parent and child, such as "this call used the approval that call waited for" (D-175) |
 | Admission control | Deciding whether a new job may start now: a free slot and enough of the budget, else it waits (D-179) |
 | Safe point | A moment between two tool calls, when no effect is half done; where a run can be paused or stopped without anything to reconcile (D-179) |
+| sched_ext | A Linux feature that lets a BPF program replace the kernel's CPU scheduler; such a scheduler may ignore `cpu.weight` (D-182) |
+| `PR_SET_PDEATHSIG` | A request a process makes to the kernel: "send me this signal when my parent dies" (D-182) |
