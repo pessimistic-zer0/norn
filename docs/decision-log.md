@@ -4488,7 +4488,7 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ### D-179 — The v5 scope, drafted: a crash-safe queue, admission control, fair share and pause, on one machine and without a daemon
 - **Date:** 2026-11-29
-- **Status:** Proposed (waits for Prince's approval)
+- **Status:** Replaced by D-181 (approved with the recommended answers)
 - **Area:** scope
 - **ADR:** none
 
@@ -4534,6 +4534,36 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** None new.
 
+### D-181 — The v5 scope is approved: all four milestones, no daemon, pause at a safe point that gives the slot back, a scripted and local trial, version 1.4.0
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** scope
+- **ADR:** none
+
+**In plain words.** Prince approved the v5 draft with the recommended answer to each of its five questions ("go with your recs"). v5 is M27 (a queue that survives a crash), M28 (admission control and fair share), M29 (pause and unpause) and M30 (evidence and release). The runner is an ordinary foreground process, not a daemon. A pause takes effect at the next safe point between two calls, and a paused job gives its slot to another job. The trial uses the scripted agent and a local model. The version is 1.4.0.
+
+**The problem.** D-179 left five questions that only Prince could answer.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| All four milestones | Taken | Prince's answer to question 1 |
+| M27 alone | Discarded | Prince chose the whole draft |
+| No daemon; the runner is a foreground process with a lock | Taken | Question 2: synchronous Rust stays, nothing listens on a socket |
+| A local daemon with an API | Discarded for v5 | Brings an async runtime and a socket; Phase 4 after Phase 5 (D-137) |
+| Pause at the next safe point | Taken | Question 3: nothing is half done, so recovery needs nothing new. E4 is still run, to record what freezing would break |
+| Freeze at once with `cgroup.freeze`, alone or as an option | Discarded for v5 | Question 3 |
+| A paused job gives its slot back | Taken | Question 3: a paused job does not block the queue |
+| The trial with the scripted agent and a local model | Taken | Question 4: no account needed |
+| The trial with Claude Code through MCP as queued sessions | Discarded | Would need `norn mcp` as a job, not in the draft |
+| Version 1.4.0 | Taken | Question 5: everything new is optional (semantic versioning) |
+
+**What this means for the code.** Build v5 as `docs/v5-scope.md` says, in order: experiments E1 to E5, then M27 to M30. Changes found by the experiments are new entries that the scope marks.
+
+**Evidence.** Prince's message: "go with your recs", in answer to the five questions of `docs/v5-scope.md` §8.
+
+**Concepts to learn.** None new; see D-179.
+
 ---
 
 ## Still open
@@ -4542,6 +4572,7 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 |---|---|
 | ~~A key for the hosted-model trial (M13)~~ | Not needed: Claude through a relay, at Prince's request (D-130) |
 | ~~Project name~~ | Answered by D-133: norn (Prince, 2026-11-25) |
+| ~~The v5 scope (`docs/v5-scope.md`)~~ | Answered by D-181: all four milestones; no daemon; pause at a safe point, the slot given back; scripted and local trial; 1.4.0 |
 | ~~The v3 scope (`docs/v3-scope.md`)~~ | Answered by D-153: all four milestones; no TLS interception; a local fake HTTPS service; 1.2.0 |
 | ~~The v2 scope (`docs/v2-scope.md`)~~ | Answered by D-139: approved as drafted; trial with Prince's account; version 1.1.0 |
 | ~~License~~ | Answered by D-069: dual MIT OR Apache-2.0 |

@@ -1,8 +1,8 @@
-# norn v5 — Scope (draft)
+# norn v5 — Scope
 
-*Drafted 2026-11-29 (D-179). Road map: D-137 (v5 is the first part of Phase 5 of the spec: scale). Builds on the sketch of D-131.*
+*Drafted 2026-11-29 (D-179); approved by Prince the same day (D-181). Road map: D-137 (v5 is the first part of Phase 5 of the spec: scale). Builds on the sketch of D-131.*
 
-**Status: draft, waiting for Prince's approval.** Nothing in it is built until he approves it. The questions he needs to answer are in §8.
+**Status: approved; this is the plan for v5.** All four milestones, with the recommended answer to each question of §8: no daemon, pause at the next safe point with the slot given back, a scripted and local trial, version 1.4.0. Changes after the experiments are marked with their decision (D-182 onwards).
 
 ## 1. In one paragraph
 
@@ -92,7 +92,7 @@ Today every `norn run` is a process of its own. Several can run at once, but not
 - Pause stops a run between calls and unpause lets it go on, also through a crash.
 - The trial is recorded; CI is green on both presets and Debian.
 
-## 8. Questions only Prince can answer
+## 8. Questions only Prince can answer (answered: D-181, the recommended answer to each)
 
 1. **Approve the scope:** all four milestones, or a smaller v5. For example M27 alone (the queue and K at a time), which is most of the use.
 2. **A daemon?** No daemon in v5: the runner is a foreground process anyone can start again (recommended; synchronous Rust stays, nothing listens on a socket). Or a local daemon with an API now, which brings an async runtime (spec: Tokio), a socket to protect, and the SDKs closer; about the size of v5 again.
