@@ -2,6 +2,12 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.4.1 (unreleased)
+
+### Fixed
+
+- A model server that says the conversation no longer fits its context with HTTP 400 (llama.cpp: `exceed_context_size_error`; OpenAI: `context_length_exceeded`) now ends the run at once as `stopped`, with its patch, as HTTP 413 already did. Before, norn told the model and sent the ever larger conversation three more times (D-190).
+
 ## 1.4.0 (2026-11-29; the plan "v5": `docs/v5-scope.md`)
 
 Tagged `v1.4` on the commit CI run 46209205667 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-188). Scale on one machine, without a daemon. Everything new is optional: `norn run` alone behaves as before, and every execution folder of 1.x reads as before (`docs/compatibility.md`).

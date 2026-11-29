@@ -719,3 +719,55 @@ fn llm_jobs_run_through_the_queue_and_survive_a_runner_kill() {
     let reqs = seen.lock().unwrap();
     assert!(!reqs.is_empty() && reqs.iter().all(|r| r["_authorization"].as_str().unwrap().contains("KEY-CANARY-123")));
 }
+
+/// A conversation that no longer fits the model's context, as llama.cpp
+/// and OpenAI say it: HTTP 400 with an error object, not 413. Found in the
+/// v5 model trial, where norn asked three more times, each larger (D-190).
+fn context_exceeded_after_one_call(messages: &[Value]) -> Value {
+    if !messages.iter().any(|m| m["role"] == "tool") {
+        return tool_call(1, "fs_list", json!({"path": "."}));
+    }
+    // The last user message is the system's "could not be used" note on a
+    // second attempt; the mock answers the two shapes in turn by its count.
+    let llama = r#"{"error":{"code":400,"message":"request (16665 tokens) exceeds the available context size (16384 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":16665,"n_ctx":16384}}"#;
+    let openai = r#"{"error":{"message":"This model's maximum context length is 8192 tokens.","type":"invalid_request_error","param":"messages","code":"context_length_exceeded"}}"#;
+    let body = if messages.iter().any(|m| m["content"].as_str().is_some_and(|c| c.contains("OPENAI-SHAPE"))) { openai } else { llama };
+    json!({"_status": 400, "_body": body})
+}
+
+#[test]
+fn a_400_that_says_the_context_is_exceeded_ends_the_run_at_once_as_stopped() {
+    for (name, task) in [("llama", "Make the failing test pass"), ("openai", "Make the failing test pass OPENAI-SHAPE")] {
+        let t = TestEnv::new(&format!("llm-400-{name}"));
+        let (url, seen) = start_mock_with(context_exceeded_after_one_call);
+        let mut c = t.cmd(&["run", "--quiet", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap(), "--agent", "llm", "--task", task]);
+        c.env("NORN_LLM_BASE_URL", &url).env("NORN_LLM_MODEL", "mock");
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_string();
+        let end = t.events(&id).into_iter().find(|e| e["type"] == "execution.finished").unwrap();
+        assert_eq!(end["status"], "stopped", "{name}: {end}");
+        assert!(end["summary"].as_str().unwrap().contains("larger than the model's server accepts (HTTP 400"), "{name}: {end}");
+        assert_eq!(seen.lock().unwrap().len(), 2, "{name}: no further attempt after the server said the context is exceeded");
+    }
+}
+
+/// Any other 400 is still a reply that could not be used: the model is told.
+#[test]
+fn another_400_is_still_told_to_the_model() {
+    fn bad_request_once(messages: &[Value]) -> Value {
+        let told = messages.iter().filter(|m| m["role"] == "user").count() > 1;
+        match messages.iter().filter(|m| m["role"] == "tool").count() {
+            0 if !told => json!({"_status": 400, "_body": r#"{"error":{"code":400,"message":"Failed to parse tool call arguments as JSON","type":"invalid_request_error"}}"#}),
+            _ => json!({"role": "assistant", "content": "Giving up."}),
+        }
+    }
+    let t = TestEnv::new("llm-400-other");
+    let (url, seen) = start_mock_with(bad_request_once);
+    let out = run_llm(&t, &url, &[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let id = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    let end = t.events(&id).into_iter().find(|e| e["type"] == "execution.finished").unwrap();
+    assert!(!end["summary"].as_str().unwrap_or("").contains("larger than the model's server accepts"), "{end}");
+    assert!(seen.lock().unwrap().len() >= 2, "the model was asked again after the 400");
+}

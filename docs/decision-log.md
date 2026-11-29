@@ -4774,6 +4774,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-190 — A 400 that says the context is exceeded ends the run at once, like a 413
+- **Date:** 2026-11-29
+- **Status:** Taken (extends D-148)
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** When a conversation no longer fits what the model's server accepts, telling the model only makes the next request larger, so since D-148 the run ends at once as `stopped`, with its patch. But D-148 recognised only HTTP 413. In the v5 model trial (D-191), llama.cpp said it another way: `HTTP 400` with `"type": "exceed_context_size_error"`. norn treated that as a reply that could not be used, told the model, and sent the conversation three more times, each time larger, before it stopped. Five of the six runs ended so. OpenAI also says it with a 400, using `"code": "context_length_exceeded"`. Now a 400 whose error object says either of these is handled like a 413. Any other 400 is still told to the model, because a reply cut off in the middle of a tool call can also come back as a 400.
+
+**The problem.** Three requests that cannot succeed, each larger and slower than the last, and a summary that blames the model's replies instead of the size of the conversation.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| A 400 whose JSON `error.type` is `exceed_context_size_error` or `error.code` is `context_length_exceeded` | Taken | The two servers norn is used with say it so; the fields are part of their error objects, not free text |
+| Every 400 as too large | Discarded | Other 400s are replies that could not be used, which the model may correct (D-111) |
+| A search for "context" in the error's message | Discarded | Free text, which changes between versions and languages; a message about something else could contain the word |
+| Count the conversation's tokens before sending, and stop before the limit | Discarded | norn does not know the model's tokenizer or the server's limit; the server does |
+
+**What this means for the code.** `src/agent/llm.rs`: `context_exceeded(body)`, and a `400 if context_exceeded(..)` arm next to the `413` arm in `complete_once`. The table in the doc comment of `complete` gained the row. Tests in `tests/llm_agent.rs`: `a_400_that_says_the_context_is_exceeded_ends_the_run_at_once_as_stopped` (both shapes, with the body llama.cpp sent in the trial) and `another_400_is_still_told_to_the_model`.
+
+**Evidence.** The trial's six traces (`docs/results/v5-model-trial-nix/trace-job*.txt`): five end with `stopped (the model's replies could not be used three times in a row; the server's last answer: HTTP 400: {… "type":"exceed_context_size_error" …})`. Without the change in `src/`, the first new test fails and the second passes. With it, `cargo test --test llm_agent` gives 20 passed. `nix develop -c make test`: 312 passed, 0 failed. `cargo clippy --all-targets`: no warnings.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

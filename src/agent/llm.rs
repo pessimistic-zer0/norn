@@ -217,6 +217,7 @@ impl LlmAgent {
     /// | 429, 502, 503, 504 | busy, restarting, or over a rate limit | wait (as long as the server's `Retry-After` says, if it says; D-124) and send again; if it stays so, an error: the run stops as interrupted and can be resumed later |
     /// | 401, 403, 404 | wrong key, model or address | an error at once, naming the settings |
     /// | 413 | the conversation is larger than the server accepts | `Reply::TooLarge`: the run ends at once as stopped, with its patch (D-148) |
+    /// | 400 naming the context as exceeded | the same, as llama.cpp and OpenAI say it | `Reply::TooLarge` (D-190) |
     /// | any other status | this request will not get a better answer (the model's reply could not be used) | `Reply::Unusable`: the caller tells the model, and gives up cleanly if it goes on |
     /// | no connection | the server is gone | an error: interrupted, resumable |
     fn complete(&self) -> Result<Reply> {
@@ -295,6 +296,7 @@ impl LlmAgent {
             }
             429 | 502 | 503 | 504 => Tried::Busy(format!("HTTP {status}: {shown}"), retry_after),
             413 => Tried::Done(Reply::TooLarge(format!("HTTP 413: {shown}"))),
+            400 if context_exceeded(&text) => Tried::Done(Reply::TooLarge(format!("HTTP 400: {shown}"))),
             401 | 403 | 404 => bail!(
                 "the LLM endpoint at {url} answered HTTP {status}: {shown}\n  \
                  That is a wrong key, model name or address, not something the model did. Check NORN_LLM_API_KEY, \
@@ -305,6 +307,17 @@ impl LlmAgent {
             _ => Tried::Done(Reply::Unusable(format!("HTTP {status}: {shown}"))),
         })
     }
+}
+
+/// Whether a 400 answer says the conversation does not fit the model's
+/// context. Servers say this with a 400 and an error object, not with 413:
+/// llama.cpp's `error.type` is `exceed_context_size_error`, OpenAI's
+/// `error.code` is `context_length_exceeded`. Other 400s stay "unusable"
+/// (a reply cut off in a tool call can come back as one) (D-190).
+fn context_exceeded(body: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<Value>(body) else { return false };
+    let e = &v["error"];
+    e["type"] == "exceed_context_size_error" || e["code"] == "context_length_exceeded"
 }
 
 /// A write that drops at least this many previously read lines gets a warning.
