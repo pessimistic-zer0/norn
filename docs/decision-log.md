@@ -4828,6 +4828,52 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-192 — CI run 46261869582 on `210a8c1` is green; 1.4.1 is tagged `v1.4.1` there
+- **Date:** 2026-11-29
+- **Status:** Taken (carries out D-190)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The commit with version 1.4.1 (the fix of D-190, the LLM queue test of D-189, and the v5 trial with a model of D-191) passed all four CI jobs, so it is tagged `v1.4.1` (D-113), as 1.3.1 was.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Tag `v1.4.1` on `210a8c1` | Taken | The release commit, verified |
+
+**What this means for the code.** None.
+
+**Evidence.** `gh run view 46261869582`: head `210a8c1`, conclusion success; jobs `fhs`, `fhs-apparmor`, `debian`, `release` all success. Debian `passed 312 failed 0`; on `fhs` the main cells `4800 runs, 4778 killed, 0 invariant violations, 0 duplicated effects`, MCP `4800 runs, 4762 killed, 0 …, 0 …`, network `4800 runs, 4793 killed, 0 …, 0 …`; archive `norn-1.4.1-x86_64-linux.tar.gz (4.0M)`.
+
+**Concepts to learn.** None new.
+
+---
+
+### D-193 — The project is finished at 1.4.1; the rest of the road map is not built
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** scope
+- **ADR:** none
+
+**In plain words.** Prince decided to stop here and wrap up the project. norn is finished at version 1.4.1, tag `v1.4.1`. Every version planned and approved (v0.1, v1.0, and v2 to v5) is built, verified by CI, tagged and written up. The gap v5 left open, a model deciding inside the queue, is closed (D-189, D-191). What D-137 put after v5 is not built, on purpose: a long-running service with an API, the SDKs on top of it, and remote workers. These stay ideas, together with what each version's scope listed as "not in" and the parking lot (spec §22). Picking the project up again means a new scope document and Prince's approval, as for every version before (D-137).
+
+**The problem.** Prince asked whether this is a good point to stop. Claude's answer was yes. Every approved version was finished and verified, and v5's one open gap was closed. The next step, a service, would break three of the project's foundations (no daemon, one process per run, synchronous code) and add a new area to secure: months of work, not one more milestone. And the record (decisions, milestone documents, results) was complete.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Stop at 1.4.1, with this entry and the status in `CLAUDE.md`, the spec and the README saying so | Taken | Prince's choice; a reader later sees the project was closed on purpose, not left half done |
+| v6: the service with an API (D-137's next step) | Not built | A different kind of project; would need its own scope and approval |
+| A study guide, system-design notes and resume bullets from `docs/results/` | Left to Prince | He will do it himself afterwards |
+
+**What this means for the code.** None. `CLAUDE.md` "Current status", the spec's road-map paragraph (§14) and the README's opening say the project is finished at 1.4.1.
+
+**Evidence.** none; reasoning only. Prince's words: "is this is a good stopping point and just wrap up the project and then focus on other things?", then "do 1 and 2. i will do 3 afterwards" (1: tag 1.4.1, D-192; 2: this entry and the status; 3: the study material).
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |
