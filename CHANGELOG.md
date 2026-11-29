@@ -2,7 +2,7 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
-## 1.4.1 (unreleased)
+## 1.4.1 (2026-11-29)
 
 ### Fixed
 
