@@ -5,7 +5,7 @@
 //!
 //! | Variable | Meaning |
 //! |---|---|
-//! | `NORN_CRASH_AT` | Crash point name: `P1` … `P8` (see the v1 table) |
+//! | `NORN_CRASH_AT` | Crash point name: `P1` … `P8` (see the v1 table); `S1` just after `workspace.created` (B-018); `Q1` … `Q5` in the queue runner (`queue.rs`) |
 //! | `NORN_CRASH_CALL` | Only crash while handling this call id (default: any) |
 //! | `NORN_CRASH_HIT` | Crash on the n-th time the point is reached (default 1) |
 //! | `NORN_CRASH_DELAY_US` | For mid-effect points: kill after a random delay up to this many microseconds |

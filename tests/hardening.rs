@@ -786,3 +786,23 @@ fn an_execution_stopped_during_setup_says_so_instead_of_a_missing_file() {
     assert!(err.contains("was stopped before its workspace was ready") && err.contains("Start a new run"), "{err}");
     assert!(!err.contains("No such file or directory"), "{err}");
 }
+
+/// B-018: a run killed just after `workspace.created` (the event that makes
+/// an execution resumable) could not be resumed, because the script was
+/// saved after it ("reading script …: No such file"). Found by the queue's
+/// kill cells (D-186). Everything a resume reads is now saved before.
+#[test]
+fn a_run_killed_just_after_its_setup_can_be_resumed() {
+    for (agent_args, name) in [(vec!["--script", "examples/scripts/fix-demo.toml"], "scripted")] {
+        let t = TestEnv::new(&format!("b018-{name}"));
+        let mut args = vec!["run", "--quiet", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap()];
+        args.extend(agent_args);
+        let out = t.cmd(&args).env("NORN_CRASH_AT", "S1").output().unwrap();
+        assert!(!out.status.success(), "killed at S1");
+        let id = std::fs::read_dir(t.state.join("executions")).unwrap().next().unwrap().unwrap().file_name().to_string_lossy().into_owned();
+        let events = t.events(&id);
+        assert_eq!(events.last().unwrap()["type"], "workspace.created", "killed right after the setup");
+        t.norn(&["run", "--quiet", "--resume", &id]);
+        assert_eq!(t.events(&id).last().unwrap()["status"], "completed");
+    }
+}

@@ -196,12 +196,18 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
     }
     let base = checkpoint::name(0);
     checkpoint::create(&dir.work(), &dir.checkpoints(), &base, |rel| policy.scratch(rel))?;
+    // Whatever the agent needs to be rebuilt after a crash (the script),
+    // before `workspace.created`: that event is what makes an execution
+    // resumable, so everything a resume reads must exist by then (B-018).
+    agent.persist(&dir)?;
     log.append(EventBody::WorkspaceCreated {
         files_copied: report.files_copied,
         denied: report.denied.clone(),
         skipped: report.skipped.clone(),
         checkpoint: base.clone(),
     })?;
+    // For the test of B-018: a kill just after the execution became resumable.
+    crate::faults::point("S1", None);
     if opts.verbose && !(report.denied.is_empty() && report.skipped.is_empty()) {
         let mut line = format!("  workspace: {} files copied", report.files_copied);
         if !report.denied.is_empty() {
@@ -213,8 +219,6 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
         println!("{}", crate::terminal::for_terminal(&line));
     }
 
-    // Whatever the agent needs to be rebuilt after a crash (the script).
-    agent.persist(&dir)?;
     Ok((Gateway::new(dir.clone(), log, policy, programs, sandbox, 1, base, repo, secrets), lock))
 }
 

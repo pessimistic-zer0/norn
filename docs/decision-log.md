@@ -4678,6 +4678,29 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** Safe point; why a stop at a safe point needs no recovery.
 
+### D-186 — B-018: everything a resume reads is saved before `workspace.created`; a crash point `S1` just after it
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** durability
+- **ADR:** none
+
+**In plain words.** The queue's kill cells at full size found a gap in `norn run` itself: the scripted agent's script (or the LLM agent's settings) was saved just after `workspace.created`, the event that makes an execution resumable. A kill in between left an execution that said "resumable" and failed every resume. The save now comes before the event, and a test kills a run right after it.
+
+**The problem.** B-018 (`docs/bugs.md`).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Save the agent before `workspace.created` | Taken | Then the event keeps the promise B-016 gave it; no new state |
+| Make the resume fall back to "start a new run" when the script is missing | Discarded | The script is the agent; without it there is nothing to resume, and a missing file would hide other faults |
+| A crash point `S1` just after `workspace.created`, named like the others and off unless set | Taken | The window is microseconds; a test must be able to hit it every time |
+
+**What this means for the code.** `runtime::create`: `agent.persist` before `log.append(WorkspaceCreated)`; `faults::point("S1", None)` after it. Test `a_run_killed_just_after_its_setup_can_be_resumed` (`tests/hardening.rs`).
+
+**Evidence.** `make eval-queue` (40 runs per cell, 600 cells): one cell failed with `Error: reading script …/script.toml`. The new test fails on the old code with the same error, and passes with the fix.
+
+**Concepts to learn.** None new; see B-016.
+
 ---
 
 ## Still open
@@ -4807,6 +4830,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-29 | `norn run` inside a child cgroup made by another program refused ("systemd reports Delegate=no for job-1"), or with self-start moved itself to a scope of its own; `systemctl show` answers `Delegate=no` for any unknown name (E2, D-182) | A "no" from a tool can mean "I do not know this"; check what a tool says about something it has never heard of |
 | 2026-11-29 | `cpu.weight` 100 against 300 gave a 50:50 split on the development machine: the `scx_lavd` sched_ext scheduler ignores cgroup weights (E3, D-182) | A kernel setting is a request to whichever scheduler runs; record the scheduler with any CPU measurement |
 | 2026-11-29 | A run frozen with `cgroup.freeze` for 15 s during a 4 s command ended "timed out": frozen time counts against a wall-clock timeout (E4, D-182) | Freezing is not invisible to a program that watches the clock |
+| 2026-11-29 | The queue kill cells at full size (600) found that a run killed between `workspace.created` and the saving of its script could not be resumed (B-018, D-186); the 8 crash points of the recovery suite are all inside calls | A kill at a random moment finds windows that kills at named points do not |
 
 ## Glossary
 
