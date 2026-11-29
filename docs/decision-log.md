@@ -4749,6 +4749,31 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-189 — A queue test with LLM jobs: two jobs with the model's settings, the runner killed at a random moment, both settled
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** testing
+- **ADR:** none
+
+**In plain words.** After v5, every queue test used the scripted agent. The queue starts an LLM job with `--agent llm --task …`, and the job's run needs the model's address, name and key from the runner's environment, but no test checked that path. The new test `llm_jobs_run_through_the_queue_and_survive_a_runner_kill` in `tests/llm_agent.rs` queues two LLM jobs against the mock model that test file already has. It runs them two at a time, kills the runner at a random moment (crash point `Q5`, within 300 ms of the first start), and runs a second runner. Both jobs must end `completed` with the demo fixed and `pytest` passing. Each must have exactly one execution with calls, the model's messages must be in its log, and the API key must reach the model but never be written to disk.
+
+**The problem.** Prince chose to close the gap left by v5's trial, where the agent was scripted. This is the code half: the same path with a model deciding, as a test anyone can run. The other half is a trial with the local 4B model (D-190).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| The test in `tests/llm_agent.rs`, with its mock model | Taken | The mock answers from the conversation alone, so it works after a resume; the file already checks that the key stays off disk |
+| A kill at a named point inside a job's run | Discarded | The runner removes the `NORN_CRASH_*` settings from its children's environment (so that a runner's crash point is not hit by a run as well); `Q5` kills the runner, and the children die with it |
+| Exactly two execution folders | Discarded after a run | 3 of 20 runs had 4: the kill came during a run's setup, and the next runner starts that job under a new id (D-183). The test now checks that any extra folder has no call in it |
+
+**What this means for the code.** No change to `src/`; one test.
+
+**Evidence.** `cargo test --test llm_agent queue` 40 times after the fix: 40 passed (before it, 3 of 20 failed on the folder count as above). `cargo test --test llm_agent`: 18 passed. `cargo clippy --all-targets`: no warnings.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

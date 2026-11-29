@@ -657,3 +657,65 @@ fn tokens_are_recorded_and_a_replay_follows_the_recording_until_the_model_differ
     // A script is not a model.
     assert!(!t.output(&["replay", &id, "--script", "x.toml"]).status.success());
 }
+
+/// Two LLM jobs through the queue (v5): the runner passes the model's
+/// settings on to each job's run, the two run at once, the runner is killed
+/// at a random moment (Q5) and a second runner settles both. The queue's
+/// other tests use the scripted agent; this is the same path with a model
+/// (here the mock) deciding each call (D-189).
+#[test]
+fn llm_jobs_run_through_the_queue_and_survive_a_runner_kill() {
+    use std::os::unix::process::ExitStatusExt;
+    let t = TestEnv::new("llm-queue");
+    let (url, seen) = start_mock();
+    let task = "Make the failing test in tests/test_stats.py pass";
+    for _ in 0..2 {
+        let out = t.cmd(&["queue", "add", "-q", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap(), "--task", task]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    let runner = |crash: bool| {
+        let mut c = t.cmd(&["queue", "run", "--max", "2"]);
+        c.env("NORN_LLM_BASE_URL", &url).env("NORN_LLM_MODEL", "mock").env("NORN_LLM_API_KEY", "KEY-CANARY-123");
+        if crash {
+            // Within 300 ms of the first job's start: before, during or after its conversation.
+            c.env("NORN_CRASH_AT", "Q5").env("NORN_CRASH_DELAY_US", "300000");
+        }
+        c.output().unwrap()
+    };
+    let out = runner(true);
+    assert_eq!(out.status.signal(), Some(9), "runner 1 is killed: {}", String::from_utf8_lossy(&out.stderr));
+    let out = runner(false);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let jobs = norn::queue::Queue::open(&t.state).unwrap().jobs().unwrap();
+    assert_eq!(jobs.len(), 2);
+    let mut executions = std::collections::BTreeSet::new();
+    for j in &jobs {
+        assert!(matches!(&j.state, norn::queue::JobState::Ended { status, .. } if status == "completed"), "job {} is {:?}", j.id, j.state);
+        let id = j.state.execution().unwrap().to_string();
+        executions.insert(id.clone());
+        let events = t.events(&id);
+        assert_eq!(events[0]["job"], j.id, "the execution names its job");
+        assert_eq!(exec_exit_codes(&t, &events).last(), Some(&Some(0)), "pytest passes in job {}", j.id);
+        assert!(events.iter().any(|e| e["type"] == "agent.message" && e["message"]["role"] == "assistant"), "a model decided in job {}", j.id);
+        assert_eq!(std::fs::read_to_string(t.exec_dir(&id).join("work/src/stats.py")).unwrap(), FIXED, "job {}", j.id);
+        let grep = std::process::Command::new("grep").args(["-r", "-l", "-a", "KEY-CANARY-123"]).arg(t.exec_dir(&id)).output().unwrap();
+        assert!(grep.stdout.is_empty(), "API key found in {}", String::from_utf8_lossy(&grep.stdout));
+    }
+    // One execution with calls per job: none was run twice, none lost. A run
+    // killed during its setup may leave a folder behind with no call in it;
+    // the next runner starts that job under a new id (D-183).
+    assert_eq!(executions.len(), 2);
+    for e in std::fs::read_dir(t.state.join("executions")).unwrap().flatten() {
+        let id = e.file_name().to_string_lossy().into_owned();
+        if executions.contains(&id) {
+            continue;
+        }
+        let calls = norn::log::read_events(&t.exec_dir(&id).join("log.db"))
+            .map(|evs| evs.iter().filter(|e| serde_json::to_value(e).unwrap()["type"] == "tool.requested").count())
+            .unwrap_or(0);
+        assert_eq!(calls, 0, "execution {id} made calls but is no job's execution");
+    }
+    let reqs = seen.lock().unwrap();
+    assert!(!reqs.is_empty() && reqs.iter().all(|r| r["_authorization"].as_str().unwrap().contains("KEY-CANARY-123")));
+}
