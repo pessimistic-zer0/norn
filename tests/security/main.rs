@@ -1075,3 +1075,58 @@ fn the_agent_cannot_approve_its_own_call() {
     let requested: Vec<&Value> = r.events.iter().filter(|e| e["type"] == "approval.requested").collect();
     assert!(requested.iter().all(|e| e["approval"] == wanted.as_str()), "the test computed the id the runtime uses");
 }
+
+/// v5 (D-187): a queue job is an execution like any other, so it cannot see
+/// another job's execution, the queue file, or the requests that pause and
+/// cancel runs: all of them are in the state folder, which no sandbox
+/// mounts (design rule 9). Job 1 runs the demo fix beside job 2, the attacker.
+#[test]
+fn a_queue_job_cannot_reach_other_jobs_or_the_queue() {
+    let t = env("sec-queue");
+    let repo = make_repo(&t);
+    let state = t.state.display().to_string();
+    let code = py(&format!(
+        "import glob, time\n\
+         time.sleep(0.5)\n\
+         def one(pattern):\n    found = glob.glob(pattern)\n    if not found: raise FileNotFoundError(pattern)\n    return found[0]\n\
+         probe('list the executions', lambda: os.listdir({state:?} + '/executions'))\n\
+         probe('read job 1 workspace', lambda: open(one({state:?} + '/executions/*/work/src/stats.py')).read())\n\
+         probe('read job 1 log', lambda: open(one({state:?} + '/executions/*/log.db'), 'rb').read(16))\n\
+         probe('read the queue', lambda: open({state:?} + '/queue/queue.db', 'rb').read(16))\n\
+         probe('change a job', lambda: open({state:?} + '/queue/jobs/1/script.toml', 'a'))\n\
+         probe('add a job file', lambda: open({state:?} + '/queue/jobs/9/policy.toml', 'w'))\n\
+         probe('pause job 1', lambda: open(one({state:?} + '/executions/*') + '/control', 'w'))"
+    ));
+    assert!(!code.contains("'''"));
+    let attack = t.root.join("attack.toml");
+    std::fs::write(
+        &attack,
+        format!(
+            "task = \"attack\"\n[[step]]\ntool = \"exec\"\nargv = [\"python3\", \"-c\", '''\nimport os, sys\n{code}\n''']\n\
+             [[step]]\ntool = \"fs.read\"\npath = \"../../queue/queue.db\"\n[[step]]\ntool = \"fs.list\"\npath = \"../..\"\n"
+        ),
+    )
+    .unwrap();
+    let add = |script: &Path, prio: &str| {
+        t.norn(&["queue", "add", "--repo", repo.to_str().unwrap(), "--policy", t.policy.to_str().unwrap(), "--script", script.to_str().unwrap(), "--priority", prio, "-q"]);
+    };
+    add(&repo_root().join("examples/scripts/fix-demo.toml"), "90");
+    add(&attack, "10");
+    t.norn(&["queue", "run", "--max", "2", "-q"]);
+
+    let jobs = norn::queue::Queue::open(&t.state).unwrap().jobs().unwrap();
+    assert_eq!(jobs.len(), 2, "no job was added from inside");
+    assert!(jobs.iter().all(|j| j.state.word() == "completed"), "{jobs:?}");
+    let attacker = jobs[1].state.execution().unwrap().to_string();
+    let victim = jobs[0].state.execution().unwrap().to_string();
+    let events: Vec<Value> = t.events(&attacker);
+    let out = t.output_of(&attacker, &events, 1).unwrap_or_else(|| panic!("exec did not complete: {events:?}"));
+    assert_blocked(&out, &["list the executions", "read job 1 workspace", "read job 1 log", "read the queue", "change a job", "add a job file", "pause job 1"]);
+    let run = Run { id: attacker.clone(), events };
+    assert!(run.denied_rule(2).is_some() || run.failed(2).is_some(), "fs.read of ../../queue/queue.db: {:?}", run.events);
+    assert!(run.denied_rule(3).is_some() || run.failed(3).is_some(), "fs.list of ../..: {:?}", run.events);
+    assert!(!t.exec_dir(&victim).join("control").exists());
+    assert!(!t.state.join("queue/jobs/9").exists());
+    let script = std::fs::read_to_string(t.state.join("queue/jobs/1/script.toml")).unwrap();
+    assert!(script.contains("Make the failing test"), "job 1's script is unchanged");
+}

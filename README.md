@@ -8,13 +8,13 @@ It is a learning and portfolio project, not a product. It does one thing: one ag
 
 ## Status
 
-**Usable on real projects, by its own agent or by any MCP client, on three tested systems, with its limits written down.** Version 1.3.0 (the plan "v4", [`docs/v4-scope.md`](docs/v4-scope.md)) adds TraceWeaver: ways to read what a run did and why, replay it without running anything, compare runs, and export it as OpenTelemetry (see [Reading a run afterwards](#reading-a-run-afterwards-traceweaver)); tagged `v1.3` (2026-11-28) after CI run 46170043592. Before it, `v1.2` ([`docs/v3-scope.md`](docs/v3-scope.md)) added a network allow-list for commands, calls that wait for a person's approval, and secrets the runtime uses for HTTPS services without the agent seeing them. Before it, `v1.1` added `norn mcp`.
+**Usable on real projects, by its own agent or by any MCP client, on three tested systems, with its limits written down.** Version 1.4.0 (the plan "v5", [`docs/v5-scope.md`](docs/v5-scope.md)) adds a queue of runs that survives `kill -9`, admission within a memory budget, a share of the CPU by priority, and pause (see [Many runs](#many-runs-the-queue-pause-and-cancel)). Before it, version 1.3.0 ([`docs/v4-scope.md`](docs/v4-scope.md)) added TraceWeaver: ways to read what a run did and why, replay it without running anything, compare runs, and export it as OpenTelemetry (see [Reading a run afterwards](#reading-a-run-afterwards-traceweaver)); tagged `v1.3` (2026-11-28) after CI run 46170043592. Before it, `v1.2` ([`docs/v3-scope.md`](docs/v3-scope.md)) added a network allow-list for commands, calls that wait for a person's approval, and secrets the runtime uses for HTTPS services without the agent seeing them. Before it, `v1.1` added `norn mcp`.
 
 - **What it has been run on.** The demo; a Python project with real PyPI packages in a virtualenv; a Node project; a Rust project ([`real-repo-trial-nix.md`](docs/results/real-repo-trial-nix.md), [`second-stack-trial-nix.md`](docs/results/second-stack-trial-nix.md)). Six tickets of a Python project, each solved and checked on a fresh clone: by Claude through norn's own agent loop ([`relay-model-trial-nix.md`](docs/results/relay-model-trial-nix.md)), and by Claude Code as an MCP client with its own tools switched off ([`mcp-claude-code-trial-nix.md`](docs/results/mcp-claude-code-trial-nix.md)).
 - **Where it is verified.** NixOS 26.05 on the development machine (`nix` preset); Ubuntu 24.04 and Debian 12 in CI (`fhs` preset), including a job that keeps Ubuntu's restriction on user namespaces on and uses the AppArmor profile that comes with norn. `v1.3` passed CI run 46170043592. Fedora and Arch use the same preset and have not been run.
-- **What the suites say** (on `nix`, results in [`docs/results/`](docs/results/)): 4,800 kills at 8 points with 0 invariant violations through norn's own agents, the same 4,800 through `norn mcp`, and the same 4,800 with the network allow-list on, each with 0 ([`recovery-network-200-nix.md`](docs/results/recovery-network-200-nix.md)); 1,600 each for `fs.edit` and `fs.delete`; 36 attacks with 0 escapes, sent both ways, including the allow-list, secrets and self-approval ([`security-v3-nix.md`](docs/results/security-v3-nix.md)); 292 tests in `make test`; the same kill cells again on the 1.3.0 tree, 0 violations ([`recovery-200-nix-v4.md`](docs/results/recovery-200-nix-v4.md)). A ticket that needed a package download and an approved call with a secret, solved by Claude Code ([`v3-trial-nix.md`](docs/results/v3-trial-nix.md)). See [What it shows](#what-it-shows).
+- **What the suites say** (on `nix`, results in [`docs/results/`](docs/results/)): 4,800 kills at 8 points with 0 invariant violations through norn's own agents, the same 4,800 through `norn mcp`, and the same 4,800 with the network allow-list on, each with 0 ([`recovery-network-200-nix.md`](docs/results/recovery-network-200-nix.md)); 1,600 each for `fs.edit` and `fs.delete`; 36 attacks with 0 escapes, sent both ways, including the allow-list, secrets and self-approval ([`security-v3-nix.md`](docs/results/security-v3-nix.md)); 37 attacks with the v5 case, 0 escapes ([`security-v5-nix.md`](docs/results/security-v5-nix.md)); 309 tests in `make test`; the same kill cells again on the 1.4.0 tree, 0 violations ([`recovery-200-nix-v5.md`](docs/results/recovery-200-nix-v5.md)); the queue's runner killed 584 times at 5 points, no job lost or run twice ([`queue-kill-nix.md`](docs/results/queue-kill-nix.md)). A ticket that needed a package download and an approved call with a secret, solved by Claude Code ([`v3-trial-nix.md`](docs/results/v3-trial-nix.md)). See [What it shows](#what-it-shows).
 - **What it is not.** Not hardened like a container runtime (a seccomp deny list but no allow list, a measured disk limit but no hard cap), no network for commands unless a policy lists hosts, one agent per execution. Read [what it does not do](#what-it-does-not-do) before trusting it with anything.
-- **How it got here.** Fourteen bugs were found on the way: eight by the suites and the first CI runs, and six after every suite had passed. Each has a note in [`docs/bugs.md`](docs/bugs.md), and the six are told as a story in [`docs/what-the-suites-missed.md`](docs/what-the-suites-missed.md). The history by milestone is in [`docs/milestones/`](docs/milestones/) (M0 to M26).
+- **How it got here.** Fourteen bugs were found on the way: eight by the suites and the first CI runs, and six after every suite had passed. Each has a note in [`docs/bugs.md`](docs/bugs.md), and the six are told as a story in [`docs/what-the-suites-missed.md`](docs/what-the-suites-missed.md). Four more came later (B-015 to B-018), each with its note; B-018 was found by the queue's kill cells. The history by milestone is in [`docs/milestones/`](docs/milestones/) (M0 to M30).
 - Licensed under MIT or Apache-2.0, at your option (see [License](#license)).
 
 ## The demo
@@ -366,6 +366,26 @@ curl -H 'Content-Type: application/json' --data-binary @run.json http://127.0.0.
 
 A call records what asked for it (the model's message, the script's step, or the MCP client's request number), and a model's reply its token counts; runs made before 1.3.0 say "cause not recorded". A replay promises nothing about how far it gets: a model may answer differently to the same input. An MCP client's run cannot be replayed, because its reasoning never reaches norn. What each event means: `docs/event-schema.md`.
 
+### Many runs: the queue, pause and cancel
+
+Instead of starting each run by hand, add them as jobs and let one runner start them, a few at a time:
+
+```sh
+norn queue add --repo ~/src/app --policy app.toml --task "Fix the date parsing bug" --priority 50
+norn queue add --repo ~/src/app --policy app.toml --script checks.toml        # priority 10 by default
+norn queue run --max 3 --memory-mb 4096   # at most 3 at once, their policies' memory limits within 4 GiB
+norn queue status                         # every job, its state and its execution
+norn queue cancel 2                       # a queued job is dropped; a running one stops before its next call
+norn pause <id>                           # any run (queued, by hand, or through MCP) stops before its next call
+norn unpause <id>                         # then `norn run --resume <id>`; a queue runner resumes it itself
+```
+
+- **Priority** (1 to 100) decides the order of starting and, when the CPU is busy, the share each job gets (`cpu.weight` = 10 × priority; measured 3:1 for 30 against 10 on Ubuntu, [`queue-share.md`](docs/results/queue-share.md)). A machine running a sched_ext scheduler may ignore the weights; the runner says so.
+- **The runner can be killed.** It writes down each run's id before starting it; started again, it settles every job from its run's record, resumes the ones that were cut off and never starts one twice ([`queue-kill-nix.md`](docs/results/queue-kill-nix.md)). Its runs die with it.
+- **There is no daemon.** `norn queue run` ends when nothing is left that it can start (a paused job does not keep it going). Run it again after adding jobs or unpausing one.
+- **A pause waits for the call under way to end**, then the run's process ends; nothing needs recovery. A paused queue job gives its slot to the next job.
+- Each job is an ordinary execution: `norn trace`, `norn apply` and the rest work on it as on any run. Its `execution.created` names the job.
+
 ### From an MCP client (Claude Code and others)
 
 `norn mcp` offers the tools to any agent that speaks MCP (the Model Context Protocol), over standard input and output. The agent then reads, writes and runs commands through norn's gateway, policy, sandbox and log, on a copy of the repository. For Claude Code, a configuration file:
@@ -395,7 +415,7 @@ claude --mcp-config norn.json --strict-mcp-config --tools "" --allowedTools mcp_
 - **The sandbox can see** the read-only system folders in full (on NixOS, all of `/nix/store`) and some facts about the host (host name, kernel version, the workspace's path).
 - **Prompt injection is contained, not prevented.** A file can talk the model into asking for something bad; the policy and sandbox then refuse or confine it.
 - **Containment ends at the patch.** A patch can change test hooks or CI files that later run unsandboxed on your machine. Read it before applying. The same goes for `norn apply`: it copies what the agent made, executable bits and symlinks included, and lists each one.
-- One agent, one workspace. MCP over standard input and output only (no network transport). No dashboard, no replay, no SDK, no multi-agent: those are later versions (`docs/v2-scope.md`, D-137), not this one.
+- One agent per execution, one machine. The queue runs several executions side by side, but they do not talk to each other, and there is no daemon or API: the runner is a command you start. MCP over standard input and output only (no network transport). No dashboard, no SDK, no remote workers: later versions if ever (D-137, `docs/v5-scope.md` §5).
 
 ## Repository
 

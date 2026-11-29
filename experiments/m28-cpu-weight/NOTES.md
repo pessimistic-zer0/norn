@@ -14,6 +14,14 @@
 
 The weights made no difference. The reason: this machine runs a **sched_ext** scheduler, `scx_lavd` (`/sys/kernel/sched_ext/state` = `enabled`, `/sys/kernel/sched_ext/root/ops` = `lavd_1.1.2_x86_64_unknown_linux_gnu`). sched_ext lets a BPF program replace the kernel's own CPU scheduler; `scx_lavd` is built for games and interactive use and follows its own rules, not cgroup weights. The kernel's own scheduler (EEVDF) is what `cpu.weight` is written for.
 
-**Result on a stock kernel:** see the section below (Debian 12 in the CI virtual machine).
+**Result on a stock kernel** (`debian12.txt`, 2026-11-29): Debian 12 in the virtual machine of `ci/debian-vm.sh` (kernel 6.1.0-56, 4 CPUs, no sched_ext), run with `VM_COMMAND`:
+
+| Try | a (100) | b (300) | b's share | expected |
+|---|---|---|---|---|
+| 1 | 2.50 s | 7.48 s | 0.750 | 0.750 |
+| 2 | 2.50 s | 7.50 s | 0.750 | 0.750 |
+| 3 | 2.50 s | 7.49 s | 0.750 | 0.750 |
+
+The kernel's own scheduler follows the weights exactly. (The queue benchmark measured the same through norn on Ubuntu in CI: `docs/results/queue-share.md`.)
 
 **What it taught.** `cpu.weight` is a request to the scheduler, not a guarantee. On a machine with a sched_ext scheduler it may do nothing. norn cannot change the scheduler (that needs root) and should not try; `norn queue run` says so when one is running, and the benchmark records which scheduler it ran under (D-182).

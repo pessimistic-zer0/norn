@@ -4701,6 +4701,33 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** None new; see B-016.
 
+### D-187 — M30 as built: a security case with two jobs side by side, the queue kill cells at full size as `make eval-queue`, the trial as replays of the M18 sessions, version 1.4.0; tags on each milestone's commit
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** process / tooling
+- **ADR:** none
+
+**In plain words.** The evidence and release of v5. A security case runs two queue jobs side by side and has one of them try to reach the other's workspace and log, the queue file, the job folders and the other's `control` file: all blocked. The runner's kill cells run 40 times per cell as `make eval-queue` (600 cells); the first full run found B-018 (D-186), the second passed. The trial made the six inventory tickets six queue jobs, three at a time, and killed the runner half-way; the jobs are scripted replays of the tool calls Claude Code made in the M18 trial, and all six results equal M18's checked results byte for byte. The local model could not be used: on this machine it answers at under one token per second. Version 1.4.0. Tags `m27`, `m28`, `m29` on their own commits after green runs; `m30` and `v1.4` on the release commit after its run (D-113).
+
+**The problem.** Plan items D1 to D4 of `docs/v5-scope.md`.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| The security case inside `tests/security` (both presets, both `make test` passes) | Taken | The suite's place, its `probe` helper and its rules; it starts its jobs itself, so it runs the same under the MCP pass |
+| `make eval-queue` with 40 runs per cell (600 cells, about 14 minutes), part of `make eval` | Taken | 200 per cell, as in the recovery suite, would take over an hour with three jobs a cell; `make test` keeps one per cell |
+| Trial jobs as scripted replays of the M18 sessions (`to_script.py`: the logged calls, with written and edited texts read back from the blob store) | Taken | Real calls that solved the tickets, through the same tools; results checkable byte for byte against M18's clones, which were checked against `SOLUTIONS.md` |
+| New scripts written for the six tickets by hand | Discarded | They would be written knowing the answers, and checked against nothing but themselves |
+| The local model for some of the jobs | Tried, not used | `Qwen3.6-35B-A3B` IQ4_NL (19.8 GB) on 15 GB of memory: 0.65 tokens per second for the prompt, 0.72 for the answer, the machine paging; over an hour per agent turn |
+| Download a smaller model for the trial | Discarded | Not part of the plan; the question was whether the queue works, which the replays answer |
+| 1.4.0 | Taken | D-181: everything new is optional |
+
+**What this means for the code.** `tests/security/main.rs`: `a_queue_job_cannot_reach_other_jobs_or_the_queue`. `Makefile`: `eval-queue`, in `eval`. Documents: `docs/threat-model.md` §13, `docs/recovery-semantics.md` §15, `docs/compatibility.md`, `README.md` ("Many runs: the queue, pause and cancel"), `CHANGELOG.md` 1.4.0, `Cargo.toml` 1.4.0.
+
+**Evidence.** `docs/results/queue-kill-nix.md` (600 cells, 584 kills, 182 resumes, 0 failures, on `5daf9e3`); `docs/results/v5-trial-nix.md`; `docs/results/security-v5-nix.md` (37 cases, both front doors, 0 escapes; benign 23 operations, 0 false denials); `docs/results/recovery-200-nix-v5.md` (4,800 + 4,800 + 4,800, and 1,600 each for `fs.edit`, `fs.delete`, `ext.call`: 0 violations); `docs/results/queue-share.md`; E3 on Debian 12 in the VM: 0.750 three times (`experiments/m28-cpu-weight/debian12.txt`). `nix develop -c make test`: 309 passed, 0 failed. CI runs 46202763444 (`52fe147`), 46202964905 (`3607b7a`), 46203402245 (`a97f713`): all four jobs green; tags `m27`, `m28`, `m29` there. CI run 46204673931 on `5daf9e3` failed in lint only (`for loop over a single element` in the B-018 test; the local clippy does not have that lint); 46206444836 on `f0ba36a` green, Debian `passed 307 failed 0`.
+
+**Concepts to learn.** None new.
+
 ---
 
 ## Still open
@@ -4831,6 +4858,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-29 | `cpu.weight` 100 against 300 gave a 50:50 split on the development machine: the `scx_lavd` sched_ext scheduler ignores cgroup weights (E3, D-182) | A kernel setting is a request to whichever scheduler runs; record the scheduler with any CPU measurement |
 | 2026-11-29 | A run frozen with `cgroup.freeze` for 15 s during a 4 s command ended "timed out": frozen time counts against a wall-clock timeout (E4, D-182) | Freezing is not invisible to a program that watches the clock |
 | 2026-11-29 | The queue kill cells at full size (600) found that a run killed between `workspace.created` and the saving of its script could not be resumed (B-018, D-186); the 8 crash points of the recovery suite are all inside calls | A kill at a random moment finds windows that kills at named points do not |
+| 2026-11-29 | CI refused the B-018 test for a lint (`for loop over a single element`) that the development machine's clippy does not report (D-187) | Run `cargo clippy --all-targets -- -D warnings` as CI does; CI's newer toolchain may still know more lints |
 
 ## Glossary
 

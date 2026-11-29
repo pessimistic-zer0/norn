@@ -223,3 +223,20 @@ v4 adds ways to read what a run left (M23 to M26): `norn trace` views, `norn rep
 **What the record now holds that it did not.** Since 1.3.0 the log also holds each model reply's token counts and the name of the model that answered (`usage`), what asked for each call (`cause`: a message number, a script step, or an MCP client's request id), and each resume. None of it is a secret (secret values never reach the log, §11). But an OpenTelemetry file holds the task, every call's arguments in short, the rules, and the models used: treat it as you would treat the log. norn writes it to its standard output only; sending it anywhere is the person's act.
 
 What this does not do: hide anything that was already in the log from someone who can read the state folder. The views add no access control; the state folder's file permissions are the control, as before.
+
+## 13. Several jobs on one machine: the queue (added for v5)
+
+v5 adds a queue (`norn queue add`, `norn queue run`), admission control, fair share by priority, and pause (M27 to M29). Each job is an ordinary execution with its own sandbox; what is new is that several run at once, side by side, started by one runner, and that a run can be asked to stop or pause from outside.
+
+| # | Risk | Defence | Test |
+|---|---|---|---|
+| Q1 | A job reads another job's workspace, log or patch | Every execution, and the queue, is in the state folder, which no sandbox mounts (design rule 9); each job's workspace is its own copy | `a_queue_job_cannot_reach_other_jobs_or_the_queue` (`tests/security/main.rs`): a job beside another tries to list the executions, read the other's workspace and log, read the queue, by absolute path and through `fs.read ../../queue/queue.db`: all blocked |
+| Q2 | A job's agent adds, changes, cancels or pauses jobs | The queue file, the job folders and the `control` files are in the same state folder, out of every sandbox; `norn queue`, `norn pause` and `norn unpause` are commands a person runs, not tools | The same test: writing a job's script, adding a job folder and writing another execution's `control` file all blocked; afterwards still two jobs, the script unchanged, no `control` file |
+| Q3 | One job takes all the memory and the kernel kills another job's work | Admission counts each job's policy limit against `--memory-mb`; each command is held to its own limit; the jobs' group has the budget as `memory.max` as a backstop (E5: past it, the kernel kills a command, chosen by size) | `the_memory_budget_holds_back_jobs_that_do_not_fit`; `each_job_runs_in_its_own_cgroup_with_its_weight_under_the_budget` |
+| Q4 | One busy job takes all the CPU | `cpu.weight` per job from its priority | `docs/results/queue-share.md`: 3:1 for weights 300:100 on Ubuntu. **Not** on a machine whose sched_ext scheduler ignores weights (E3); the runner says so |
+| Q5 | A runner killed half-way leaves a run going that the next runner starts again beside it | Each child dies with its runner (`PR_SET_PDEATHSIG`); the execution's lock refuses a second process anyway | `the_runner_killed_at_any_step_loses_no_job_and_runs_none_twice`: no process outlives a killed runner |
+| Q6 | A chosen execution id makes a run write into another execution | `--execution-id` takes letters, digits and `-` only, and the folder must be new (`create_dir`) | `check_execution_id`; the queue tests |
+
+**Who can use the queue.** Anyone who can write the state folder can add, cancel and pause jobs, as anyone who could write it could already start, resume and delete executions. The queue adds no access control; the folder's permissions are the control.
+
+**What a job can still do to another.** Use the CPU, the disk and the network allow-list of its own policy at the same time as others: the limits are per job (memory, processes, disk, calls), and the only shared one is the memory budget. Two jobs on the same repository each get their own copy; applying both results is the person's choice, and `norn apply` refuses a repository that changed since the copy (D-108).

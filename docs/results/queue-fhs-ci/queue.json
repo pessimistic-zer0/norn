@@ -1,0 +1,9 @@
+{
+  "sched_ext": "disabled",
+  "share": [
+    {"priority_10": 22026452, "priority_30": 71855512},
+    {"priority_10": 23508475, "priority_30": 70830702},
+    {"priority_10": 22828532, "priority_30": 69958651}
+  ],
+  "throughput": {"jobs": 12, "max": 4, "memory_mb": 2048, "completed": 12, "seconds": 1.56}
+}

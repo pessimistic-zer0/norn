@@ -2,6 +2,23 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.4.0 (2026-11-29; the plan "v5": `docs/v5-scope.md`)
+
+Scale on one machine, without a daemon. Everything new is optional: `norn run` alone behaves as before, and every execution folder of 1.x reads as before (`docs/compatibility.md`).
+
+### Added
+
+- **A queue of runs** (M27, D-183): `norn queue add` (a repository, a policy, a script or a task, a priority from 1 to 100), `norn queue run --max K` (starts jobs by priority, then age, each as `norn run`), `norn queue status`, `norn queue cancel <job>`. The runner records each run's execution id before starting it, and after `kill -9` settles every job from its run's record: starts what never began, resumes what was cut off, never runs a job twice. Its runs die with it. `norn run` gains `--execution-id` and `--job` (used by the runner).
+- **Admission control and fair share** (M28, D-182, D-184): `--memory-mb M`: a job starts only if its policy's `limits.memory_mb` fits in what is left of M; all jobs together are held to M by a cgroup. Each job runs in its own cgroup with `cpu.weight` = 10 × priority. `make bench` measures the share (section 4).
+- **Pause and unpause** (M29, D-185): `norn pause <id>` stops a run before its next call; its process ends, and a queue job gives its slot to another. `norn unpause <id>` takes the pause back; `norn run --resume`, the queue runner, or `norn mcp` at the next call goes on. Through MCP, calls while paused are answered "PAUSED" and do nothing.
+- **Events and fields**: `execution.paused`, `execution.unpaused`, `job` on `execution.created`, the status `cancelled` (`docs/event-schema.md`).
+- `make eval-queue`: the runner killed at each of its steps.
+
+### Changed
+
+- `norn run` started inside a cgroup that another program made (such as a queue job's) stays there, instead of moving itself into a new systemd scope; systemd is asked about delegation only for its own units (D-182).
+- `ci/debian-vm.sh` takes `VM_COMMAND` to run one command in the VM instead of the tests.
+
 ## 1.3.1 (2026-11-29)
 
 Tagged `v1.3.1` on the commit CI run 46176266575 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-180).

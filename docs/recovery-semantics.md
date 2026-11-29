@@ -258,3 +258,18 @@ The intent of an `ext.call` records the request as it will be sent, except for s
 `norn replay` is not a recovery and not a resume. It runs no call and writes nothing: the agent is given the recorded results in order, and the replay stops at the first call that differs (D-174). So it cannot settle an uncertain call; a recording that ends with one stops the replay there ("the recording has no ending for it").
 
 A call's `cause` and a reply's `usage` are written in the same event as the request and the message, so a crash cannot separate them from what they describe.
+
+## 15. The queue, cancel and pause (added for v5)
+
+**The runner keeps its own record, by the same rule.** Before it starts a job's run it writes, in `queue/queue.db` with `synchronous=FULL`, which execution id the run will have (`started`, or `resumed` for a resume); only then is the run started, with that id (D-182, D-183). Killed at any moment, the next runner settles each job recorded as started from that one execution's log:
+
+| What the execution shows | What it means | What the runner does |
+|---|---|---|
+| No folder | The run never began | Starts it, under the recorded id |
+| A folder without `workspace.created` | Stopped during setup: no call was made, and it cannot be resumed (B-016) | Starts a new run under a new id; the old folder stays |
+| A log without `execution.finished` | Cut off between or in calls | `norn run --resume`: recovery as in §3, then the agent goes on |
+| `execution.finished` | It ended | Records the job with the run's status |
+
+A run that ended with an error of its own (exit code 1 to 127) is not started again: the job is marked failed with the end of what the run printed. A job whose run was stopped ten times is marked failed. Runs die with their runner, so no run is left going when the next runner settles it. Tested by `the_runner_killed_at_any_step_loses_no_job_and_runs_none_twice` at five points in the runner (`docs/results/queue-kill-nix.md`), and in the v5 trial with two jobs cut off mid-command (`docs/results/v5-trial-nix.md`).
+
+**Cancel and pause need no recovery.** Both are a one-word file `control` in the execution's folder, read before the agent is asked for its next action: at a safe point, when the last call is settled. `cancel` ends the run as usual, with status `cancelled` and its patch. `pause` writes `execution.paused` and ends the process; nothing is half done, so the resume after `norn unpause` finds nothing to reconcile, and writes `execution.unpaused` before `execution.resumed` (D-185). The file stays until it is taken back, so a run killed after reading it and resumed reads it again. A pause asked of a run that was killed takes effect after its recovery.

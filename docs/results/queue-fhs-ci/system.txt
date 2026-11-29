@@ -1,0 +1,12 @@
+date:       2026-11-28T23:46:02Z
+cpu:        Intel(R) Xeon(R) 6975P-C (4 threads)
+ram:        15.3 GiB
+kernel:     Linux 7.0.0-1018-aws
+os:         Ubuntu 24.04.5 LTS
+filesystem: ext2/ext3 (state and workspace under target/)
+rustc:      rustc 1.100.1 (20ddd0171 2026-11-25)
+build:      release
+preset:     fhs
+python:     Python 3.12.3, pytest 7.4.4
+hyperfine:  hyperfine 1.18.0
+commit:     3607b7a (with uncommitted changes)

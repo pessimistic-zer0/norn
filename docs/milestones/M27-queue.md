@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Weeks in the plan | v5 (D-181); no week plan |
-| Started / finished | 2026-11-29 / 2026-11-29 on `nix`; `fhs` waits for a CI run |
-| Commits | the experiments commit (D-182) and the M27 commit (D-183); tag `m27` after CI is green |
-| Status | Done on `nix`; not yet verified on `fhs` |
+| Started / finished | 2026-11-29 / 2026-11-29 |
+| Commits | `34815ce` (experiments, D-182), `52fe147` (M27, D-183); tag `m27` on `52fe147` |
+| Status | Done. Verified on both presets and Debian 12 by CI run 46202763444 on `52fe147` |
 
 Write this document for a reader who is new to Rust and Linux internals. Plain words first, the real term next to it.
 
@@ -24,8 +24,8 @@ From `docs/v5-scope.md`, M27 (Q1 to Q5).
 | Q3 the start is recorded before the run; the run records its job in `execution.created` | Yes, `nix` | The runner chooses the execution id and records it (`started`) before it starts the child (`norn run --execution-id X --job N`). Every test checks that each job's execution names it (`"job": N`) |
 | Q4 a runner that starts again settles each job from the record | Yes, `nix` | `the_runner_killed_at_any_step_loses_no_job_and_runs_none_twice`: the runner killed at each of five points during each of three jobs; with `NORN_QUEUE_KILL_RUNS=4`, 60 cells, 57 kills; every job ended `completed`, exactly one execution per job made calls, its patch is the patch of a run by hand; no process of a killed runner outlived it |
 | Q5 `norn queue status`, `norn queue cancel` (queued: dropped; running: stopped at its next safe point) | Yes, `nix` | `cancel_drops_a_queued_job_and_stops_a_running_one_between_calls`: the queued job never gets an execution; the running one finishes the call under way, makes no other, and ends `cancelled` |
-| Every existing test passes unchanged | Yes, `nix` | `nix develop -c make test` (see §9) |
-| CI green on both presets and Debian | Not yet | Waits for the CI run on the M27 commit |
+| Every existing test passes unchanged | Yes | `nix develop -c make test`: 301 passed, 0 failed; CI run 46202763444: Debian 12 `passed 301 failed 0` |
+| CI green on both presets and Debian | Yes | CI run 46202763444 on `52fe147`: `fhs`, `fhs-apparmor`, `debian`, `release` all green |
 
 ## 3. What you need to know first
 
