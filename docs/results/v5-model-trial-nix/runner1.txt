@@ -1,0 +1,5 @@
+note: the kernel's CPU scheduler is replaced by the sched_ext scheduler `lavd_1.1.2_x86_64_unknown_linux_gnu`, which may not follow cpu.weight: priorities still decide the order of starting, but may not change how the CPU is shared
+job 1 started: execution 20261129-120907680-a9bc18
+job 2 started: execution 20261129-120907680-6bd657
+job 2 ended: stopped (execution 20261129-120907680-6bd657)
+job 3 started: execution 20261129-121013783-397362

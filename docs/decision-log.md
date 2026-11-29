@@ -4800,6 +4800,34 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-191 — The v5 trial again, with a model: the local 4B model in six LLM jobs, two at a time, the runner killed; 0 of 6 solved, the queue held
+- **Date:** 2026-11-29
+- **Status:** Taken
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** v5's trial used scripted agents (D-187), so it showed that the queue works but not that agents work in it. Prince chose to close that gap first. The six inventory tickets ran as six queue jobs with the LLM agent and the 4B model of M12, the only local model that fits this machine. They ran two at a time, the runner was killed, and a second runner went on. The queue held: one job cut off mid-conversation and one before its first call were both resumed, and there were six executions for six jobs. The model solved none of the tickets. Five runs ended when the conversation outgrew the 16,384 tokens of a server slot, and one on a reply cut off in the middle of a tool call. The trial found D-190.
+
+**The problem.** The gap D-187 left open: "a model deciding inside the queue" was not tested.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| `Qwen3-VL-4B` (Q6, 3.66 GB) under `llama-server`, everything on the GPU, two slots of 16,384 tokens, `--max 2` | Taken | Fits the 6 GB GPU; 32 tokens per second on a 10,000-token prompt in a check before the run |
+| Three slots with the context cache in main memory, `--max 3` (attempt 1) | Tried, not counted | 1.5 tokens per second with long conversations; one request ran past norn's 600-second limit and job 3 failed. Stopped by hand; its final status is kept |
+| Raise norn's 600-second request limit for the trial | Discarded | A change to norn to suit one slow machine; the faster server setup was the fix |
+| The 35B model | Discarded | Under one token per second here (D-187) |
+| Download a larger model that still fits, or use a hosted one | Discarded | Not needed for the question (does the queue work with a model deciding?); a hosted model needs a key Prince has not given for this |
+| Check each result with the checks `SOLUTIONS.md` names, scripted (`check.sh`), plus "the suite may not get worse" | Taken | The first version lacked the general rule and passed INV-102, whose fix breaks two other tests; with the rule added, all checks were run again on all six. The script was first checked against the six M18 clones (all pass) and the unchanged project (all fail but the guards) |
+
+**What this means for the code.** None beyond D-190. The scripts and raw records are in `docs/results/v5-model-trial-nix/`.
+
+**Evidence.** `docs/results/v5-model-trial-nix.md`. Queue events: runner 1 killed after job 2 ended (12:10:13.781Z) and job 3 started (12:10:13.783Z). The kill came after one ended job, not two, because `trial.sh` counted the note line under a job. Runner 2 recorded `resumed` for jobs 1 and 3. Calls per job: 52, 30, 21, 4, 13, 47; none denied. `result.txt`: 0 of 6 pass their checks, and the original project has 0 changed files. Six executions in the state folder.
+
+**Concepts to learn.** Context window (already in the glossary); server slot (new in the glossary).
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5055,3 +5083,4 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Safe point | A moment between two tool calls, when no effect is half done; where a run can be paused or stopped without anything to reconcile (D-179) |
 | sched_ext | A Linux feature that lets a BPF program replace the kernel's CPU scheduler; such a scheduler may ignore `cpu.weight` (D-182) |
 | `PR_SET_PDEATHSIG` | A request a process makes to the kernel: "send me this signal when my parent dies" (D-182) |
+| Server slot | One part of a model server's context: `llama-server --parallel N` splits its context into N slots and serves N requests at once, each limited to its slot (D-191) |

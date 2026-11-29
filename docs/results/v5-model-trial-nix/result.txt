@@ -1,0 +1,42 @@
+INV-101  job 1  stopped  execution 20261129-120907680-a9bc18
+  suite: 3 errors in 0.47s
+  changed: src/inventory/pricing.py 
+  FAIL the suite is no worse than at the baseline (newly failing: tests/test_cli.py tests/test_pipeline.py tests/test_pricing.py )
+  FAIL the named test passes
+  PASS test file and config untouched
+INV-102  job 2  stopped  execution 20261129-120907680-6bd657
+  suite: 3 failed, 75 passed in 1.46s
+  changed: src/inventory/models.py src/inventory/pricing.py 
+  FAIL the suite is no worse than at the baseline (newly failing: tests/test_pipeline.py::test_order_without_currency_uses_default tests/test_pipeline.py::test_usd_order_end_to_end )
+  PASS both named tests pass
+  PASS quote prints WEB-104240 (EUR)
+INV-103  job 3  stopped  execution 20261129-121013783-397362
+  suite: 3 failed, 75 passed in 1.44s
+  changed: 
+  PASS the suite is no worse than at the baseline
+  FAIL src/inventory/alerts/low_stock.py exists
+  FAIL tests in tests/alerts/ exist and pass
+  FAIL BER: 15 alerts, first FST-1009
+INV-104  job 4  stopped  execution 20261129-121134860-1689b7
+  suite: 3 failed, 75 passed in 1.32s
+  changed: 
+  PASS the suite is no worse than at the baseline
+  PASS test_bundled_settings_load passes
+  FAIL settings.yaml has warehouse tax rates
+  FAIL quote: BER tax 183.75, US-WEST 278.08
+INV-105  job 5  stopped  execution 20261129-121213539-1104f4
+  suite: 3 failed, 75 passed in 0.79s
+  changed: 
+  PASS the suite is no worse than at the baseline
+  FAIL import: skipped 0
+  FAIL 2,613 of 2,613 rows equal the truth
+  PASS test_parse_date_iso still passes
+INV-106  job 6  stopped  execution 20261129-121312172-b8835e
+  suite: 5 failed, 73 passed in 1.49s
+  changed: tests/fixtures/snapshot.json.gz scripts/regen_snapshot.py 
+  FAIL the suite is no worse than at the baseline (newly failing: tests/test_snapshot.py::test_load_fixture_snapshot tests/test_snapshot.py::test_snapshot_seeds_ledger )
+  FAIL snapshot is version 2
+  FAIL an executable script in scripts/
+  FAIL the script gives the same bytes twice
+  FAIL snapshot tests pass
+files changed in the original project: 0
