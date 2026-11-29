@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | Weeks in the plan | v5 (D-181); no week plan |
-| Started / finished | 2026-11-29 / 2026-11-29 on `nix`; `fhs` waits for a CI run |
-| Commits | `5daf9e3` and `f0ba36a` (B-018, D-186), the M30 and release commit (D-187); tags `m30`, `v1.4` after CI is green |
-| Status | Done on `nix`; CI on the release commit pending |
+| Started / finished | 2026-11-29 / 2026-11-29 |
+| Commits | `5daf9e3` and `f0ba36a` (B-018, D-186), `05cedfe` (M30 and release, D-187); tags `m30`, `v1.4` there (D-188) |
+| Status | Done. Verified on both presets and Debian 12 by CI run 46209205667 on `05cedfe` |
 
 Write this document for a reader who is new to Rust and Linux internals. Plain words first, the real term next to it.
 
@@ -25,7 +25,7 @@ From `docs/v5-scope.md`, M30 (D1 to D4) and §7.
 | D3 the six tickets as six jobs, K = 3, a runner killed half-way and started again, each ticket checked | Yes | `docs/results/v5-trial-nix.md`: two jobs cut off mid-command and resumed; all six results equal the M18 results that were checked against `SOLUTIONS.md`; INV-105 2,613 of 2,613 rows right. The agent was scripted (replays of M18); the local model was too slow to use (0.72 tokens per second) |
 | D4 documents, CHANGELOG, release | Yes | `docs/threat-model.md` §13, `docs/recovery-semantics.md` §15, `docs/compatibility.md`, `README.md`, `docs/event-schema.md`, `CHANGELOG.md` 1.4.0, `Cargo.toml` 1.4.0; `packaging/release.sh --check`: the archive `norn-1.4.0-x86_64-linux.tar.gz` ran the demo task |
 | §7 every existing test passes unchanged; `norn run` without a queue behaves as before | Yes, `nix` | `nix develop -c make test`: 309 passed, 0 failed (`tests/compat.rs` unchanged) |
-| §7 CI green on both presets and Debian | Pending | The run on the release commit |
+| §7 CI green on both presets and Debian | Yes | CI run 46209205667 on `05cedfe`: all four jobs green; Debian `passed 309 failed 0`; `fhs` kill cells 0 violations; archive `norn-1.4.0` |
 
 ## 3. What you need to know first
 

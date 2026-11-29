@@ -4728,6 +4728,25 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 **Concepts to learn.** None new.
 
+### D-188 — CI run 46209205667 on `05cedfe` is green; v5 is released as 1.4.0, tags `m30` and `v1.4` there
+- **Date:** 2026-11-29
+- **Status:** Taken (carries out D-187)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The release commit passed all four CI jobs, so `m30` and `v1.4` are tagged on it (D-113). `m27`, `m28` and `m29` were tagged earlier on their own commits after their own green runs.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Tag `m30` and `v1.4` on `05cedfe` | Taken | The release commit, verified |
+
+**What this means for the code.** None.
+
+**Evidence.** `gh run view 46209205667`: head `05cedfe`, conclusion success; jobs `fhs`, `fhs-apparmor`, `debian`, `release` all success. Debian `passed 309 failed 0`; on `fhs` the main cells `4800 runs, 4800 killed, 0 invariant violations, 0 duplicated effects`, MCP `4800 runs, 4797 killed, 0 …, 0 …`, network `4800 runs, 4800 killed, 0 …, 0 …`; archive `norn-1.4.0-x86_64-linux.tar.gz (4.0M)`.
+
+**Concepts to learn.** None new.
+
 ---
 
 ## Still open

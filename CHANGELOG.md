@@ -4,7 +4,7 @@ What changed for someone who uses Norn, newest first. The reasons are in `docs/d
 
 ## 1.4.0 (2026-11-29; the plan "v5": `docs/v5-scope.md`)
 
-Scale on one machine, without a daemon. Everything new is optional: `norn run` alone behaves as before, and every execution folder of 1.x reads as before (`docs/compatibility.md`).
+Tagged `v1.4` on the commit CI run 46209205667 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-188). Scale on one machine, without a daemon. Everything new is optional: `norn run` alone behaves as before, and every execution folder of 1.x reads as before (`docs/compatibility.md`).
 
 ### Added
 
