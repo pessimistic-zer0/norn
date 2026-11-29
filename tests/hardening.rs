@@ -793,16 +793,13 @@ fn an_execution_stopped_during_setup_says_so_instead_of_a_missing_file() {
 /// kill cells (D-186). Everything a resume reads is now saved before.
 #[test]
 fn a_run_killed_just_after_its_setup_can_be_resumed() {
-    for (agent_args, name) in [(vec!["--script", "examples/scripts/fix-demo.toml"], "scripted")] {
-        let t = TestEnv::new(&format!("b018-{name}"));
-        let mut args = vec!["run", "--quiet", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap()];
-        args.extend(agent_args);
-        let out = t.cmd(&args).env("NORN_CRASH_AT", "S1").output().unwrap();
-        assert!(!out.status.success(), "killed at S1");
-        let id = std::fs::read_dir(t.state.join("executions")).unwrap().next().unwrap().unwrap().file_name().to_string_lossy().into_owned();
-        let events = t.events(&id);
-        assert_eq!(events.last().unwrap()["type"], "workspace.created", "killed right after the setup");
-        t.norn(&["run", "--quiet", "--resume", &id]);
-        assert_eq!(t.events(&id).last().unwrap()["status"], "completed");
-    }
+    let t = TestEnv::new("b018");
+    let args = ["run", "--quiet", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap(), "--script", "examples/scripts/fix-demo.toml"];
+    let out = t.cmd(&args).env("NORN_CRASH_AT", "S1").output().unwrap();
+    assert!(!out.status.success(), "killed at S1");
+    let id = std::fs::read_dir(t.state.join("executions")).unwrap().next().unwrap().unwrap().file_name().to_string_lossy().into_owned();
+    let events = t.events(&id);
+    assert_eq!(events.last().unwrap()["type"], "workspace.created", "killed right after the setup");
+    t.norn(&["run", "--quiet", "--resume", &id]);
+    assert_eq!(t.events(&id).last().unwrap()["status"], "completed");
 }
