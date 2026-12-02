@@ -66,6 +66,16 @@ pub fn lock_execution(dir: &ExecDir) -> Result<File> {
     }
 }
 
+/// `lock_execution` for an execution that has a log: the lock is taken
+/// before the log is opened (B-021), so the clear "no event log" message
+/// comes first, and no lock file is made in a folder without a log.
+fn lock_existing(dir: &ExecDir) -> Result<File> {
+    if !dir.log().exists() {
+        bail!("no event log at {}", dir.log().display());
+    }
+    lock_execution(dir)
+}
+
 /// `norn pause`: leave a pause request for the execution (D-185). Its run
 /// takes it at the next safe point; a run that is not going takes it at
 /// the first safe point after it is resumed.
@@ -225,8 +235,10 @@ pub fn create(opts: &RunOptions, agent: &dyn Agent) -> Result<(Gateway, File)> {
 /// Run recovery on an interrupted execution and print what it decided.
 pub fn recover(state_dir: &Path, id: &str, verbose: bool) -> Result<crate::recovery::RecoveryReport> {
     let dir = ExecDir::new(state_dir, id);
+    // The lock first, then the log (B-021): `EventLog::open` reads the next
+    // sequence number, and another process holding the lock may still append.
+    let _lock = lock_existing(&dir)?;
     let mut log = EventLog::open(&dir.log())?;
-    let _lock = lock_execution(&dir)?;
     crate::interrupt::recovering(id);
     let report = crate::recovery::recover(&dir, &mut log)?;
     crate::interrupt::finished();
@@ -285,8 +297,10 @@ fn setup_finished(events: &[crate::log::Event]) -> bool {
 /// the agent's position from the log, then carry on with the agent loop.
 pub fn resume(state_dir: &Path, id: &str, agent: &mut dyn Agent, verbose: bool) -> Result<RunSummary> {
     let dir = ExecDir::new(state_dir, id);
+    // The lock first, then the log (B-021): `EventLog::open` reads the next
+    // sequence number, and another process holding the lock may still append.
+    let _lock = lock_existing(&dir)?;
     let mut log = EventLog::open(&dir.log())?;
-    let _lock = lock_execution(&dir)?;
     // Paused, and the pause not taken back: stay paused, change nothing.
     let paused = crate::log::is_paused(&log.events()?);
     if paused && crate::control::read(&dir) == Some(crate::control::Request::Pause) {
@@ -376,8 +390,9 @@ pub fn unfinished_mcp_executions(state_dir: &Path, repo: &Path) -> Result<Vec<St
 /// call that was cut off (design rule 5), and return its gateway.
 pub fn reopen(state_dir: &Path, id: &str) -> Result<(Gateway, File, crate::recovery::RecoveryReport)> {
     let dir = ExecDir::new(state_dir, id);
+    // The lock first, then the log (B-021), as in `recover`.
+    let lock = lock_existing(&dir)?;
     let mut log = EventLog::open(&dir.log())?;
-    let lock = lock_execution(&dir)?;
     crate::interrupt::recovering(id);
     let report = crate::recovery::recover(&dir, &mut log)?;
     if report.finished {
@@ -397,8 +412,10 @@ pub fn finish_execution(state_dir: &Path, id: &str, verbose: bool) -> Result<()>
     if !dir.log().exists() {
         bail!("no execution {id} in {}", state_dir.display());
     }
+    // The lock first, then the log (B-021): `EventLog::open` reads the next
+    // sequence number, and another process holding the lock may still append.
+    let _lock = lock_existing(&dir)?;
     let mut log = EventLog::open(&dir.log())?;
-    let _lock = lock_execution(&dir)?;
     crate::interrupt::recovering(id);
     let report = crate::recovery::recover(&dir, &mut log)?;
     crate::interrupt::finished();
@@ -712,8 +729,10 @@ pub fn check(policy_path: Option<&Path>, repo: Option<&Path>) -> usize {
 /// rules; this function decides *whether* and *where* (D-108).
 pub fn apply(state_dir: &Path, id: &str, to: Option<&Path>, dry_run: bool) -> Result<usize> {
     let dir = ExecDir::new(state_dir, id);
+    // The lock first, then the log (B-021): `EventLog::open` reads the next
+    // sequence number, and another process holding the lock may still append.
+    let _lock = lock_existing(&dir)?;
     let mut log = EventLog::open(&dir.log())?;
-    let _lock = lock_execution(&dir)?;
     let events = log.events()?;
     if !events.iter().any(|e| matches!(e.body, EventBody::ExecutionFinished { .. })) {
         // An MCP execution has nobody to finish it but the person (D-141).

@@ -4961,6 +4961,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-197 — The lock first, then the log, everywhere an existing execution is opened
+- **Date:** 2026-12-02
+- **Status:** Taken
+- **Area:** durability
+- **ADR:** none
+
+**In plain words.** Every execution has a lock file. A norn process that works on an execution holds the lock, so two processes never write to the same log at once. Opening the event log also reads the number the next event will get. Five commands (`recover`, `run --resume`, `finish`, `apply`, and the reopen of `norn mcp`) opened the log first and took the lock second. Taking the lock may wait up to 3 seconds (B-008). If the other process wrote an event during that wait, the waiting one later wrote its event under a number already taken, and SQLite refused it. For `norn apply` this came after the repository was already changed, so the change was made but not recorded (B-021). Now the lock is taken first. SQLite is also told to wait up to 5 seconds for a reader that holds the database for a moment, instead of failing at once.
+
+**The problem.** B-021, audit finding F-002 (the audit showed `norn apply` changing `src/stats.py` and then failing with `UNIQUE constraint failed: events.seq`).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| `lock_existing`: check the log exists, take the lock, then open the log | Taken | The order the rule always meant; the check keeps the clear "no event log at …" for a wrong id and makes no lock file in a folder without a log |
+| Read `MAX(seq)` again before each append | Discarded | Hides the real problem: two writers at once would still interleave their events |
+| Let SQLite choose the number (`INTEGER PRIMARY KEY` without a value) | Discarded | Same: the number would be unique, the order of events still mixed |
+| `busy_timeout` of 5 s | Taken as well | Writers are kept apart by the lock; a reader's WAL checkpoint can still make a write wait a moment, and failing at once with `SQLITE_BUSY` would stop a run for nothing |
+
+**What this means for the code.** `src/runtime.rs`: `lock_existing`; `recover`, `resume`, `reopen`, `finish_execution`, `apply` take the lock before `EventLog::open`. `src/log.rs`: `busy_timeout(5 s)` in `open_inner`. Test: `tests/apply.rs::apply_waiting_for_the_lock_reads_the_log_after_it_gets_the_lock`: the test holds the lock, starts `norn apply`, writes an event after 0.7 s, lets go; both `result.applied` events must be there.
+
+**Evidence.** Without the change in `src/runtime.rs`, the test fails with `UNIQUE constraint failed: events.seq`; with it, it passes.
+
+**Concepts to learn.** Lock ordering; stale read; SQLite `busy_timeout`.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5221,3 +5247,5 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | `PR_SET_PDEATHSIG` | A request a process makes to the kernel: "send me this signal when my parent dies" (D-182) |
 | Server slot | One part of a model server's context: `llama-server --parallel N` splits its context into N slots and serves N requests at once, each limited to its slot (D-191) |
 | Code audit | A review of a whole code base by someone outside the work, looking for bugs, weak spots and claims the code does not keep (D-194) |
+| Stale read | Using a value read earlier that another process has changed since, such as the next sequence number of a log (D-197) |
+| `busy_timeout` (SQLite) | How long SQLite waits for another connection to let go of the database before it gives up with `SQLITE_BUSY` (D-197) |

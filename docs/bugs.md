@@ -168,3 +168,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `tests/apply.rs::apply_writes_into_folders_the_run_left_read_only`. On 1.4.1 it fails on `src/locked/b.py` with EACCES.
 - **Fix:** every folder that receives a change is made writable for its owner first; folder modes are set last, deepest first, to what the run left (D-196).
 - **Lesson:** the copy at the start of a run (`workspace::copy_dir`) already set folder modes last; the copy back did not do the same.
+
+## B-021 — `norn apply` could change the repository and then fail to record it: the log was opened before the lock was taken
+- **Found:** 2026-12-01, by the outside audit (F-002; `audit/2026-12-01/evidence/repro4c-output.txt` shows `M src/stats.py`, then `UNIQUE constraint failed: events.seq`).
+- **Symptom:** under a second norn process on the same execution, `norn apply`, `recover`, `finish`, `run --resume` or a reopening `norn mcp` failed with `UNIQUE constraint failed: events.seq`. For `apply`, after the repository was already changed, with no `result.applied` in the log.
+- **Cause:** those five commands opened the event log, which reads the next sequence number, and then waited up to 3 s for the execution's lock (the wait is B-008's fix). An event the lock's holder wrote during the wait took that number.
+- **Reproduced:** `tests/apply.rs::apply_waiting_for_the_lock_reads_the_log_after_it_gets_the_lock` holds the lock, starts `norn apply`, writes an event, lets go. Without the fix: the error above.
+- **Fix:** the lock first, then the log (`runtime::lock_existing`); SQLite waits up to 5 s for a busy database (D-197).
+- **Lesson:** B-008 added a wait to taking the lock; nobody looked at what had been read before the wait started.

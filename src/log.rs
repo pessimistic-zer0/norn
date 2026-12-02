@@ -302,6 +302,10 @@ impl EventLog {
         // WAL: a commit appends to a side file, so a crash mid-write never
         // damages earlier rows. synchronous=FULL: every commit is fsynced before
         // it returns, so an event that was appended is on disk (see D-031).
+        // Writers are kept apart by the execution's lock, not by SQLite; a
+        // reader that is checkpointing the WAL at that moment is waited for
+        // instead of failing at once with SQLITE_BUSY (B-021).
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
         conn.execute_batch(

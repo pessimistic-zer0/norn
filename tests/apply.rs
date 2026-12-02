@@ -276,3 +276,30 @@ os.chmod("/work/src/locked", 0o555)
         std::fs::set_permissions(repo.join(d), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 }
+
+/// B-021: `norn apply` (and `recover`, `finish`, `run --resume`, the MCP
+/// reopen) opened the event log, reading its next sequence number, and only
+/// then waited for the execution's lock. If the holder wrote an event and
+/// let go within the wait, the waiter wrote under a number already taken:
+/// `UNIQUE constraint failed: events.seq`, and for `apply` that came after
+/// the repository was already changed. Here the test holds the lock and
+/// writes an event while `norn apply` waits.
+#[test]
+fn apply_waiting_for_the_lock_reads_the_log_after_it_gets_the_lock() {
+    let s = finished_run("apply-lock-order");
+    let dir = s.t.exec_dir(&s.id);
+    let lock = std::fs::File::options().write(true).open(dir.join("lock")).unwrap();
+    lock.lock().unwrap();
+    let child = s.t.cmd(&["apply", &s.id]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    // Well inside the 3 s `norn apply` waits for a lock that is held.
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    let mut log = norn::log::EventLog::open(&dir.join("log.db")).unwrap();
+    log.append(norn::log::EventBody::ResultApplied { target: "/another/copy".into(), changes: vec![] }).unwrap();
+    drop(log);
+    drop(lock);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let applied: Vec<_> = s.t.events(&s.id).into_iter().filter(|e| e["type"] == "result.applied").collect();
+    assert_eq!(applied.len(), 2, "{applied:#?}");
+    assert_eq!(applied[1]["target"], std::fs::canonicalize(&s.repo).unwrap().display().to_string());
+}
