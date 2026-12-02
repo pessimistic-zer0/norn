@@ -405,7 +405,8 @@ fn a_model_fixes_the_demo_with_one_edit_and_is_told_when_its_text_is_not_found()
     assert!(events.iter().any(|e| e["type"] == "execution.finished" && e["status"] == "completed"), "{events:#?}");
     assert_eq!(exec_exit_codes(&t, &events), vec![Some(0)]);
     // The model is offered the tool and told when to use it.
-    let first = &seen.lock().unwrap()[0];
+    // A clone: a reference would keep the mock's lock held for the rest of the test.
+    let first = seen.lock().unwrap()[0].clone();
     let names: Vec<&str> = first["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["fs_list", "fs_read", "fs_edit", "fs_search", "fs_delete", "fs_write", "exec"]);
     assert!(first["messages"][0]["content"].as_str().unwrap().contains("use fs_edit"));
@@ -718,6 +719,32 @@ fn llm_jobs_run_through_the_queue_and_survive_a_runner_kill() {
     }
     let reqs = seen.lock().unwrap();
     assert!(!reqs.is_empty() && reqs.iter().all(|r| r["_authorization"].as_str().unwrap().contains("KEY-CANARY-123")));
+}
+
+/// B-024: a task that begins with "-" (a list item pasted as the task) was
+/// accepted by `norn queue add`, then the runner's `norn run --task <text>`
+/// read the text as an option and the job failed before it started.
+#[test]
+fn a_queued_task_that_begins_with_a_dash_reaches_the_model() {
+    let t = TestEnv::new("llm-queue-dash");
+    let (url, seen) = start_mock();
+    let task = "- make the failing test in tests/test_stats.py pass";
+    let out = t.cmd(&["queue", "add", "-q", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap(), &format!("--task={task}")]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let mut c = t.cmd(&["queue", "run"]);
+    c.env("NORN_LLM_BASE_URL", &url).env("NORN_LLM_MODEL", "mock");
+    let out = c.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let jobs = norn::queue::Queue::open(&t.state).unwrap().jobs().unwrap();
+    assert!(matches!(&jobs[0].state, norn::queue::JobState::Ended { status, .. } if status == "completed"), "{:?}", jobs[0].state);
+    // A clone: a reference would keep the mock's lock held for the rest of the test.
+    let first = seen.lock().unwrap()[0].clone();
+    assert!(first["messages"].to_string().contains(task), "the task reached the model whole: {first}");
+    // And by hand, with the value as a separate word.
+    let mut c = t.cmd(&["run", "--quiet", "--repo", "examples/demo-repo", "--policy", t.policy.to_str().unwrap(), "--agent", "llm", "--task", task]);
+    c.env("NORN_LLM_BASE_URL", &url).env("NORN_LLM_MODEL", "mock");
+    let out = c.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// A conversation that no longer fits the model's context, as llama.cpp

@@ -572,7 +572,9 @@ fn start_args(q: &Queue, job: &Job, execution: &str) -> Vec<String> {
     let jd = q.job_dir(job.id);
     let mut a: Vec<String> = vec!["run".into(), "--repo".into(), job.repo.clone(), "--policy".into(), jd.join("policy.toml").display().to_string()];
     match job.agent.as_str() {
-        "llm" => a.extend(["--agent".into(), "llm".into(), "--task".into(), job.task.clone()]),
+        // One argument, `--task=<text>`: the value can never be read as an
+        // option, whatever it starts with (B-024).
+        "llm" => a.extend(["--agent".into(), "llm".into(), format!("--task={}", job.task)]),
         _ => a.extend(["--agent".into(), "scripted".into(), "--script".into(), jd.join("script.toml").display().to_string()]),
     }
     a.extend(["--execution-id".into(), execution.into(), "--job".into(), job.id.to_string()]);

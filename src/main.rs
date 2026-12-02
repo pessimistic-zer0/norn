@@ -40,7 +40,8 @@ enum Cmd {
         script: Option<PathBuf>,
         /// For --agent llm: the task, in words. The endpoint comes from
         /// NORN_LLM_BASE_URL, NORN_LLM_MODEL and NORN_LLM_API_KEY
-        #[arg(long)]
+        // A task is prose and may begin with "-" (B-024).
+        #[arg(long, allow_hyphen_values = true)]
         task: Option<String>,
         /// Continue this interrupted execution: recover it, then go on
         #[arg(long, value_name = "ID", conflicts_with_all = ["repo", "policy", "script", "task"])]
@@ -238,7 +239,7 @@ enum QueueCmd {
         #[arg(long, conflicts_with = "task", required_unless_present = "task")]
         script: Option<PathBuf>,
         /// The LLM agent with this task (NORN_LLM_* are read when the job starts)
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         task: Option<String>,
         /// 1 to 100: higher starts first and gets more CPU when the machine is busy
         #[arg(long, default_value_t = norn::queue::DEFAULT_PRIORITY)]

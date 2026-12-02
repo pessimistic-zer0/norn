@@ -190,3 +190,10 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Symptom:** a service that echoes a secret back, at the point where the answer is cut (`limits.max_output_kb`, or 200 characters in a recovery's message), would leave the secret's first part in the log: redaction only recognises whole values.
 - **Reproduced:** `ext::tests::a_secret_across_the_limit_leaves_no_part_behind` (every cut point across the secret).
 - **Fix:** secrets are removed over the kept part plus the longest secret's length, then the text is cut (D-198).
+
+## B-024 — a queued task that began with `-` was accepted, then could never start
+- **Found:** 2026-12-01, by the outside audit (F-007, with a script).
+- **Symptom:** `norn queue add --task="- fix bug"` queued the job; `norn queue run` failed it with `error: unexpected argument '- ' found`.
+- **Cause:** the runner started `norn run --task <text>` with the text as its own word, which `clap` read as an option.
+- **Reproduced:** `tests/llm_agent.rs::a_queued_task_that_begins_with_a_dash_reaches_the_model`.
+- **Fix:** `--task` accepts values that begin with `-`, and the runner passes `--task=<text>` (D-199).

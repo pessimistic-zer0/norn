@@ -5013,6 +5013,30 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-199 — A task may begin with `-`
+- **Date:** 2026-12-02
+- **Status:** Taken
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** The command-line parser (`clap`) reads a word that begins with `-` as an option. `norn queue add --task="- fix the test"` was accepted, because the value was joined to `--task=`. But the queue runner then started `norn run --task "- fix the test"` with the value as a separate word, and `clap` refused it, so the job failed before it began (B-024). Now `--task` accepts such values in both commands, and the runner passes `--task=<text>` as one word.
+
+**The problem.** B-024, audit finding F-007 (their repro 3).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| `allow_hyphen_values` on both `--task`, and `--task=<text>` from the runner | Taken | Either alone would fix the runner; both make the commands typed by hand work too |
+| Refuse such tasks at `queue add` | Discarded | A task is prose; a list item is a normal thing to paste |
+
+**What this means for the code.** `src/main.rs`: `#[arg(long, allow_hyphen_values = true)]` on the two `task` fields. `src/queue.rs`: `start_args`. Test: `tests/llm_agent.rs::a_queued_task_that_begins_with_a_dash_reaches_the_model` (a queue job and a run by hand, with the mock model).
+
+**Evidence.** The test passes (D-202).
+
+**Concepts to learn.** How command-line parsers tell options from values.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5145,6 +5169,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-12-02 | An outside audit (another AI model, `audit/2026-12-01/`) found three bugs that break norn's promises and that 312 tests, the 200-kill suites and four trials had not: B-019, B-021, B-020 (D-194) | The suites test what they were written to test. A reader who comes fresh, without the project's assumptions, finds what the authors did not think to try. Each claim still had to be checked against the code before it was trusted |
 | 2026-12-02 | B-019 came from two correct decisions meeting: D-050 accepted `diff`'s complaints by *counting* them, and D-099 (two days later) stopped counting the links in scratch folders. Neither entry mentions the other | A check that counts is fragile against any later filter. When a later change filters a list, look for every place that relies on its length |
 | 2026-12-02 | The first fix for B-020 only deferred the mode of folders whose mode changed. Its own test failed: a folder that is `0555` before and after, unlocked and locked again by the command, has no change of its own, only changes inside it (D-196) | Write the test from what the sandbox lets a command do, not from what the code's list of changes contains |
+| 2026-12-02 | The new test for B-024 hung: `let first = &seen.lock().unwrap()[0];` keeps the mutex guard alive as long as `first` (Rust extends a temporary's life when a reference to it is kept), so the mock server, which takes the same lock for each request, waited forever on the test's next run | Take what is needed out of a lock (`.clone()`) instead of keeping a reference into it; a test that waits on a server it also locks can deadlock |
 
 ## Glossary
 
