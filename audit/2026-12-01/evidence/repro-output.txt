@@ -1,0 +1,27 @@
+=== Repro 1: one-sided symlink in scratch dir crashes write_patch ===
+20261201-130353604-395669  RUNNING  policy repro  agent scripted
+  workspace: 4 files copied, left out by deny rules: .env
+  #1   exec     python3 -c import os; os.makedirs('/wor… allow  exit 0, 0.0s
+Error: diff failed: diff: /tmp/tmp.fyWjeYfqjZ/state1/executions/20261201-130353604-395669/checkpoints/cp-0000/.pytest_cache/link: No such file or directory
+
+=== Repro 2: norn apply fails with EACCES on new 0o555 dir containing a file ===
+run_id=20261201-130353751-97c288
+Error: creating `src/ro/f.py`
+
+Caused by:
+    EACCES: Permission denied
+total 4
+drwxr-xr-x 1 zer0 users  20 Dec  1 18:33 .
+drwxr-xr-x 1 zer0 users  62 Nov 25 02:38 ..
+dr-xr-xr-x 1 zer0 users   0 Dec  1 18:33 ro
+-rw-r--r-- 1 zer0 users 554 Nov 11 19:02 stats.py
+
+=== Repro 3: queue add --task='- fix' succeeds then queue run fails ===
+job 1 queued; `norn queue run` starts it
+note: the kernel's CPU scheduler is replaced by the sched_ext scheduler `lavd_1.1.4_x86_64_unknown_linux_gnu`, which may not follow cpu.weight: priorities still decide the order of starting, but may not change how the CPU is shared
+job 1 started: execution 20261201-130353908-95e14a
+job 1 failed: the run could not start: error: unexpected argument '- ' found / Usage: norn run [OPTIONS] / For more information, try '--help'.
+runner: none (start one with `norn queue run`)
+job   state      prio  memory  execution                  task
+1     failed       10    256M  20261201-130353908-95e14a  - fix bug
+      the run could not start: error: unexpected argument '- ' found / Usage: norn run [OPTIONS] / For more information, try '--help'.

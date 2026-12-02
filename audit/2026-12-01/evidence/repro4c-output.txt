@@ -1,0 +1,7 @@
+exit: 1
+stdout: M src/stats.py
+stderr: Error: appending to the event log
+
+Caused by:
+    0: UNIQUE constraint failed: events.seq
+    1: Error code 1555: constraint failed

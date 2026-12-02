@@ -4851,7 +4851,7 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ### D-193 — The project is finished at 1.4.1; the rest of the road map is not built
 - **Date:** 2026-11-29
-- **Status:** Taken
+- **Status:** Taken; reopened once, for the bug-fix release 1.4.2 (D-194)
 - **Area:** scope
 - **ADR:** none
 
@@ -4871,6 +4871,42 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 **Evidence.** none; reasoning only. Prince's words: "is this is a good stopping point and just wrap up the project and then focus on other things?", then "do 1 and 2. i will do 3 afterwards" (1: tag 1.4.1, D-192; 2: this entry and the status; 3: the study material).
 
 **Concepts to learn.** None new.
+
+---
+
+### D-194 — Reopened for 1.4.2: fix the bugs an outside audit found, and leave the rest written down
+- **Date:** 2026-12-02
+- **Status:** Taken (reopens the project closed by D-193, for this release only)
+- **Area:** scope
+- **ADR:** none
+
+**In plain words.** After the project was closed at 1.4.1, Prince had another AI model audit the whole repository. Its report is kept as it was written, in `audit/2026-12-01/` (only its links were made relative, D-202). It found no way out of the sandbox, but it did find 13 problems, five of them shown with a script. Claude checked each claim against the code and sorted them into "must fix", "should fix" and "can stay". Prince chose to reopen the project for one bug-fix release, 1.4.2, with the must-fix and should-fix items and one performance item (F-010). Nothing else is added. After 1.4.2 the project is closed again, as D-193 says.
+
+**The problem.** Three of the findings break what norn promises: a run that ends without its patch (F-001), a log that disagrees with what `norn apply` did (F-002), and an apply that stops halfway (F-003). D-193 said that picking the project up again needs Prince's approval; he gave it for this release ("reopen it and fix the must-fix and should-fix bugs, and also F-010").
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| F-001 one-sided symlink in a scratch folder fails the patch | Fixed (B-019, D-195) | Must fix: a successful run ends without `result.patch`; any project whose tests make such links hits it |
+| F-002 the log opened before the lock is taken | Fixed (B-021, D-197) | Must fix: `norn apply` can change the repository and then fail to record it |
+| F-003 apply sets a folder's mode before writing into it | Fixed (B-020, D-196) | Must fix: apply stops halfway, against D-108's "all or nothing" |
+| F-005 a large or non-UTF-8 answer of a service becomes "HTTP 200, empty body" | Fixed (B-022, D-198) | Should fix: the log records a false result |
+| F-008 the answer is cut to size before secrets are taken out | Fixed (B-023, D-198) | Should fix: a secret across the cut leaves its first part in the log; redaction is a v3 promise |
+| F-007 a queued task that begins with `-` cannot start | Fixed (B-024, D-199) | Should fix: one attribute |
+| F-013 the MCP instructions say "there is no network" whatever the policy says | Fixed (B-025, D-200) | Should fix: wrong for every policy with `[network] allow` |
+| F-010 whole files read into memory to compare or hash them | Done (D-201) | Prince asked for it; memory use, not correctness |
+| F-004 a secret's value that holds `{secret:` loops or expands again | Not fixed (B-026) | Only the person who writes the policy and sets the secrets controls those values; no agent or service can reach it |
+| F-006 the network proxy waits for a connection still being made when a command ends | Not fixed | A delay at the end of a call (10 s per address that does not answer), not a wrong result; not reproduced by the audit |
+| F-009 a file that became a folder is shown in the patch with host paths and is not filtered for scratch | Not fixed | Not reproduced; at worst one line of the patch is wrong; `norn apply` refuses that change anyway ("a folder became a file") |
+| F-011 multiplications on limits could overflow | Not fixed | Needs absurd values in the policy, which its author writes |
+| F-012 `norn trace` slices the time stamp by bytes | Not fixed | norn writes the time stamp itself, always ASCII; only a log edited by hand could trigger it |
+| A new milestone document for 1.4.2 | Discarded | A bug-fix release, like 1.3.1 and 1.4.1: the CHANGELOG, `docs/bugs.md` and these entries are its record |
+
+**What this means for the code.** See D-195 to D-201. Version 1.4.2 (D-202).
+
+**Evidence.** Read: `audit/2026-12-01/REPORT.md` and its `evidence/` files. Checked against the code at `dd4d81f`: each fixed finding points at code that does what the report says (for example `src/runtime.rs` opened the log before `lock_execution` in five places; `src/checkpoint.rs` skipped scratch paths when it made the notes but not when it counted `diff`'s complaints). Each fix below has a test that fails without it. The audit's evidence file `repro4c-output.txt` has no script next to it; F-002 was reproduced again here by a test (D-197).
+
+**Concepts to learn.** Code audit; severity versus likelihood (a finding can be real and still not worth fixing).
 
 ---
 
@@ -5003,6 +5039,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-29 | A run frozen with `cgroup.freeze` for 15 s during a 4 s command ended "timed out": frozen time counts against a wall-clock timeout (E4, D-182) | Freezing is not invisible to a program that watches the clock |
 | 2026-11-29 | The queue kill cells at full size (600) found that a run killed between `workspace.created` and the saving of its script could not be resumed (B-018, D-186); the 8 crash points of the recovery suite are all inside calls | A kill at a random moment finds windows that kills at named points do not |
 | 2026-11-29 | CI refused the B-018 test for a lint (`for loop over a single element`) that the development machine's clippy does not report (D-187) | Run `cargo clippy --all-targets -- -D warnings` as CI does; CI's newer toolchain may still know more lints |
+| 2026-12-02 | An outside audit (another AI model, `audit/2026-12-01/`) found three bugs that break norn's promises and that 312 tests, the 200-kill suites and four trials had not: B-019, B-021, B-020 (D-194) | The suites test what they were written to test. A reader who comes fresh, without the project's assumptions, finds what the authors did not think to try. Each claim still had to be checked against the code before it was trusted |
 
 ## Glossary
 
@@ -5130,3 +5167,4 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | sched_ext | A Linux feature that lets a BPF program replace the kernel's CPU scheduler; such a scheduler may ignore `cpu.weight` (D-182) |
 | `PR_SET_PDEATHSIG` | A request a process makes to the kernel: "send me this signal when my parent dies" (D-182) |
 | Server slot | One part of a model server's context: `llama-server --parallel N` splits its context into N slots and serves N requests at once, each limited to its slot (D-191) |
+| Code audit | A review of a whole code base by someone outside the work, looking for bugs, weak spots and claims the code does not keep (D-194) |

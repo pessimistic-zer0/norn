@@ -1,0 +1,59 @@
+=== Repro 5: Secrets::expand infinite loop when secret value contains {secret:...} ===
+20261201-130148468-918f0b  RUNNING  policy repro5  agent scripted
+  workspace: 4 files copied, left out by deny rules: .env
+
+norn: stopped. Execution 20261201-130148468-918f0b is unfinished; nothing is lost.
+  Go on with it:                 norn run --resume 20261201-130148468-918f0b
+  Only settle the cut-off call:  norn recover 20261201-130148468-918f0b
+  (Add the same --state-dir if you used one.)
+exit_code=124 (124 = timed out after 3s in infinite loop)
+
+=== Repro 6: ext::send silently discards >10MB or non-UTF8 response body ===
+--- Call 1 ---
+call #1  ext.call  svc (7 bytes)
+  events     seq 3, 4, 5
+  asked      2026-12-01T13:01:51.580Z (the agent took 0.006s before it)
+  cause      script step 1
+  arguments  {"bytes":7,"payload_hash":"sha256:46d57207aedda4ba23681c45bba135018a2e57bfa593a5d4ea327a8b672b75e0","service":"svc","tool":"ext.call"}
+  payload  (1 line(s))
+      | nonutf8
+  policy     allowed by external.service[0] "svc"
+  plan       {"attempts":1,"ca_file":null,"headers":{},"key":"agentos-20261201-130151535-7aa2ac-c1","payload_hash":"sha256:46d57207aedda4ba23681c45bba135018a2e57bfa593a5d4ea327a8b672b75e0","service":"svc","timeout_ms":5000,"url":"http://127.0.0.1:46627/apply"}  (written and fsynced before the effect)
+  ended      completed after 0.012s at 2026-12-01T13:01:51.592Z: HTTP 200 after 1 request
+  output     (sha256:c37b14f39c4201b459ab97bad9ef6080464705a7695b2f32d9f3e9923ae67119)
+    .attempts  1
+    .body      ""
+    .kind      "external"
+    .status    200
+
+--- Call 2 ---
+call #2  ext.call  svc (4 bytes)
+  events     seq 6, 7, 8
+  asked      2026-12-01T13:01:51.597Z (the agent took 0.005s before it)
+  cause      script step 2
+  arguments  {"bytes":4,"payload_hash":"sha256:5e580eee1a39851ef636172a5b2939d4a51eeeeaa62dd4e01128d5ab0dc008ea","service":"svc","tool":"ext.call"}
+  payload  (1 line(s))
+      | huge
+  policy     allowed by external.service[0] "svc"
+  plan       {"attempts":1,"ca_file":null,"headers":{},"key":"agentos-20261201-130151535-7aa2ac-c2","payload_hash":"sha256:5e580eee1a39851ef636172a5b2939d4a51eeeeaa62dd4e01128d5ab0dc008ea","service":"svc","timeout_ms":5000,"url":"http://127.0.0.1:46627/apply"}  (written and fsynced before the effect)
+  ended      completed after 0.056s at 2026-12-01T13:01:51.653Z: HTTP 200 after 1 request
+  output     (sha256:c37b14f39c4201b459ab97bad9ef6080464705a7695b2f32d9f3e9923ae67119)
+    .attempts  1
+    .body      ""
+    .kind      "external"
+    .status    200
+
+
+=== Repro 4b: EventLog::open before lock_execution fails with SQLITE_BUSY instead of waiting on lock ===
+Exception in thread Thread-1 (release):
+Traceback (most recent call last):
+  File "/nix/store/xqnbm0vgqcq9b1b54c80qj9s0qhbwa08-python3-3.13.15/lib/python3.13/threading.py", line 1044, in _bootstrap_inner
+    self.run()
+    ~~~~~~~~^^
+  File "/nix/store/xqnbm0vgqcq9b1b54c80qj9s0qhbwa08-python3-3.13.15/lib/python3.13/threading.py", line 995, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<stdin>", line 13, in release
+sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in that same thread. The object was created in thread id 128916399687552 and this is thread id 128916379809472.
+exit: 1
+stderr: Error: execution 20261201-130152211-f05412 is in use by another norn process
