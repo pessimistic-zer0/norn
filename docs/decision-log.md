@@ -4910,6 +4910,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-195 — `diff`'s complaints are matched one by one against the one-sided symlinks, scratch paths included
+- **Date:** 2026-12-02
+- **Status:** Taken (corrects how D-050 was carried out after D-099)
+- **Area:** durability
+- **ADR:** none
+
+**In plain words.** GNU `diff`, told not to follow symlinks, cannot describe a symlink that exists on one side only. It prints "No such file or directory" for it and exits with code 2, which normally means "error". Since D-050, norn lists such links in the patch as comments and accepts exit code 2 if the complaints are only about them. It checked that by *counting*: as many complaints as links listed. D-099 (scratch paths, M9) later stopped listing links in scratch folders, since a cache is not a change. But `diff` still walks those folders and still complains about them, so the count no longer matched and the patch failed: B-019. Now each complaint is read, its path is taken out, and it must name a symlink that is on one side only, in a scratch folder or not.
+
+**The problem.** B-019: a run whose command made a symlink in a scratch folder (a test run does that in `node_modules/.bin`, a virtualenv, a cache) ended with `diff failed`, without `result.patch` and without `execution.finished`. `norn finish` and `norn trace --diff` failed the same way.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Match each line of stderr to a one-sided symlink by its path | Taken | Exact: any other complaint still fails the patch, as D-050 wants |
+| Count the scratch links too, but do not list them | Discarded | Counting is what broke; two different complaints could still add up to the right number |
+| Copy both trees without the scratch folders, then run `diff` | Discarded | A full extra copy of the workspace at the end of every run |
+| `diff --exclude` for each scratch glob | Discarded | `--exclude` matches file names, not paths; the globs (`a/**/b`) cannot be said in it |
+
+**What this means for the code.** `checkpoint::patch_text`: a closure `one_sided(rel)` over both scans, and the stderr check strips `diff: `, `: No such file or directory` and the base or workspace prefix. Test: `tests/hardening.rs::a_symlink_a_command_leaves_in_a_scratch_folder_does_not_break_the_patch` (a link in `.pytest_cache`, one in a new folder inside it, and a real change).
+
+**Evidence.** Without the change in `src/`, the new test fails with `Error: diff failed: diff: …/checkpoints/cp-0000/.pytest_cache/link: No such file or directory`, as the audit's repro 1 did. With it, it passes. GNU diff's stderr was checked by hand for an added link, a removed link, and links inside a folder on one side only: each is one line `diff: <path on the side where it is missing>: No such file or directory`.
+
+**Concepts to learn.** Exit codes; why counting is a weak check (two errors can cancel out).
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5040,6 +5066,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-29 | The queue kill cells at full size (600) found that a run killed between `workspace.created` and the saving of its script could not be resumed (B-018, D-186); the 8 crash points of the recovery suite are all inside calls | A kill at a random moment finds windows that kills at named points do not |
 | 2026-11-29 | CI refused the B-018 test for a lint (`for loop over a single element`) that the development machine's clippy does not report (D-187) | Run `cargo clippy --all-targets -- -D warnings` as CI does; CI's newer toolchain may still know more lints |
 | 2026-12-02 | An outside audit (another AI model, `audit/2026-12-01/`) found three bugs that break norn's promises and that 312 tests, the 200-kill suites and four trials had not: B-019, B-021, B-020 (D-194) | The suites test what they were written to test. A reader who comes fresh, without the project's assumptions, finds what the authors did not think to try. Each claim still had to be checked against the code before it was trusted |
+| 2026-12-02 | B-019 came from two correct decisions meeting: D-050 accepted `diff`'s complaints by *counting* them, and D-099 (two days later) stopped counting the links in scratch folders. Neither entry mentions the other | A check that counts is fragile against any later filter. When a later change filters a list, look for every place that relies on its length |
 
 ## Glossary
 

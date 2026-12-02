@@ -803,3 +803,27 @@ fn a_run_killed_just_after_its_setup_can_be_resumed() {
     t.norn(&["run", "--quiet", "--resume", &id]);
     assert_eq!(t.events(&id).last().unwrap()["status"], "completed");
 }
+
+/// B-019: a symlink on one side only, inside a scratch folder, failed the
+/// patch and so the end of the run ("diff failed: … No such file or
+/// directory"). Test tools make such links (`node_modules/.bin`, a venv).
+/// The run must end with a patch that holds the real change and no trace of
+/// the cache.
+#[test]
+fn a_symlink_a_command_leaves_in_a_scratch_folder_does_not_break_the_patch() {
+    let t = TestEnv::new("scratch-symlink").with_policy_text(&policy_with_python());
+    let code = "os.makedirs('/work/.pytest_cache/v', exist_ok=True)\n\
+                os.symlink('nowhere', '/work/.pytest_cache/link')\n\
+                os.symlink('../link', '/work/.pytest_cache/v/inner')\n\
+                open('/work/src/extra.py', 'w').write('x = 1\\n')";
+    let script = t.write_script("s.toml", &format!("task = \"scratch symlink\"\n{}", exec_step(code)));
+    let id = t.run_script(script.to_str().unwrap()); // panics if norn exits with an error
+    let events = t.events(&id);
+    assert!(event(&events, "tool.completed", 1).is_some(), "{events:#?}");
+    assert!(events.iter().any(|e| e["type"] == "execution.finished" && e["status"] == "completed"), "{events:#?}");
+    let patch = std::fs::read_to_string(t.exec_dir(&id).join("result.patch")).unwrap();
+    assert!(patch.contains("b/src/extra.py"), "{patch}");
+    assert!(!patch.contains("pytest_cache"), "the cache leaked into the patch:\n{patch}");
+    // `norn trace --diff` takes the same path.
+    assert!(t.output(&["trace", &id, "--diff"]).status.success());
+}

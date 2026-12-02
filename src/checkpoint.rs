@@ -521,17 +521,31 @@ pub fn patch_text(base: &Path, work: &Path, scratch: impl Fn(&str) -> bool) -> R
         }
     }
     // diff exits 0 when the trees are the same, 1 when they differ, 2 on error.
+    // Exit 2 is accepted only if every line on stderr is the complaint about
+    // a symlink on one side, naming that symlink. Scratch paths count here
+    // too: diff walks them, even though they are left out of the notes and
+    // the patch (B-019; before, a symlink a test run made in `.pytest_cache`
+    // or `node_modules/.bin` failed the whole patch).
+    let base_s = format!("{}/", base.display());
+    let work_s = format!("{}/", work.display());
+    let one_sided = |rel: &str| {
+        let link = |t: &BTreeMap<String, Entry>| t.get(rel).is_some_and(|e| matches!(e.kind, Kind::Symlink(_)));
+        (link(&a) && !b.contains_key(rel)) || (link(&b) && !a.contains_key(rel))
+    };
     let code = output.status.code();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let only_symlink_complaints = stderr.lines().count() == notes.len()
-        && stderr.lines().all(|l| l.ends_with(": No such file or directory"));
-    let ok = code == Some(0) || code == Some(1) || (code == Some(2) && !notes.is_empty() && only_symlink_complaints);
+    let only_symlink_complaints = stderr.lines().count() > 0
+        && stderr.lines().all(|l| {
+            l.strip_prefix("diff: ")
+                .and_then(|l| l.strip_suffix(": No such file or directory"))
+                .and_then(|p| p.strip_prefix(base_s.as_str()).or_else(|| p.strip_prefix(work_s.as_str())))
+                .is_some_and(one_sided)
+        });
+    let ok = code == Some(0) || code == Some(1) || (code == Some(2) && only_symlink_complaints);
     if !ok {
         bail!("diff failed: {}", stderr.trim());
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let base_s = format!("{}/", base.display());
-    let work_s = format!("{}/", work.display());
     // Rewrite the header paths to the usual a/ and b/ prefixes.
     let mut patched = String::with_capacity(text.len());
     if !notes.is_empty() {

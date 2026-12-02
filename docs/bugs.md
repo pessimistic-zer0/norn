@@ -152,3 +152,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `tests/hardening.rs::a_run_killed_just_after_its_setup_can_be_resumed`, with a new crash point `S1` just after `workspace.created`. Without the fix it fails with `Error: reading script …`; with it the resume completes.
 - **Fix:** `agent.persist` moved before `workspace.created`. A kill before the event leaves an execution stopped during setup (a new run is the way on, as since B-016); after it, everything a resume reads exists.
 - **Lesson:** B-016 made one event mean "resumable" and did not check that everything a resume needs is written before it. When an event becomes a promise, look at what is written after it. And kills at random moments find windows that kills at named points cannot.
+
+## B-019 — a symlink a command left in a scratch folder failed the patch, and so the end of the run
+- **Found:** 2026-12-01, by an outside audit (`audit/2026-12-01/REPORT.md`, F-001, with a script); checked against the code 2026-12-02.
+- **Symptom:** all calls completed, then `Error: diff failed: diff: …/cp-0000/.pytest_cache/link: No such file or directory`. No `result.patch`, no `execution.finished`. `norn finish` and `norn trace --diff` failed the same way. Test tools make such links all the time (`node_modules/.bin`, a virtualenv, caches).
+- **Cause:** B-002's fix (D-050) accepted `diff`'s exit code 2 when the number of its complaints equalled the number of one-sided symlinks listed in the patch. D-099 (M9) then left symlinks in scratch folders out of that list, but `diff` still walks those folders and still complains about them, so the numbers differed.
+- **Reproduced:** `tests/hardening.rs::a_symlink_a_command_leaves_in_a_scratch_folder_does_not_break_the_patch`. Without the fix it fails with the error above.
+- **Fix:** each complaint is matched by its path to a symlink on one side only, scratch or not (D-195).
+- **Lesson:** a check that counts breaks silently when a later change filters what it counts.
