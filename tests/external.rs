@@ -130,6 +130,40 @@ fn long_answers_are_cut_at_the_limit() {
     }
 }
 
+/// A one-shot server that answers HTTP 200 with `body` (B-022).
+fn answer_once(body: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Some(Ok(mut conn)) = listener.incoming().next() {
+            let mut buf = [0u8; 2048];
+            let _ = conn.read(&mut buf);
+            let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = conn.write_all(&body);
+        }
+    });
+    format!("http://127.0.0.1:{port}/apply")
+}
+
+/// B-022: an answer over ureq's 10 MiB default, or one that is not UTF-8,
+/// came back as "HTTP 200, body empty". What fits in the limit is kept.
+#[test]
+fn a_huge_or_non_utf8_answer_keeps_what_fits() {
+    let mut huge = b"start-".to_vec();
+    huge.resize(11 * 1024 * 1024, b'A');
+    let a = ext::send(&ext::Target::plain(&answer_once(huge)), "k", "x", Duration::from_secs(10), 64 * 1024);
+    match a {
+        Answer::Applied { status: 200, body } => {
+            assert_eq!(body.len(), 64 * 1024);
+            assert!(body.starts_with("start-AAA"), "{}", &body[..20]);
+        }
+        other => panic!("{other:?}"),
+    }
+    let a = ext::send(&ext::Target::plain(&answer_once(b"prefix-\xff\xfe-suffix".to_vec())), "k", "x", TIMEOUT, 4096);
+    assert_eq!(a, Answer::Applied { status: 200, body: "prefix-\u{fffd}\u{fffd}-suffix".into() });
+}
+
 // ---------------------------------------------------------------------------
 // Part 2: `ext.call` through the real binary. Needs a delegated cgroup, like
 // every test that starts `norn run`.

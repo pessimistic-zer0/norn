@@ -261,7 +261,7 @@ fn reconcile_external(dir: &ExecDir, call_id: u64, service: &str, payload_hash: 
             applied: true,
             reason: format!(
                 "service `{service}` answered HTTP {status} to the same request sent again with idempotency key {key}; answer: {}",
-                secrets.redact(&body.chars().take(200).collect::<String>())
+                secrets.redact(&body).chars().take(200).collect::<String>()
             ),
             checkpoint: None,
             restored: None,

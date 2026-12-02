@@ -88,6 +88,11 @@ impl Secrets {
         Ok(out)
     }
 
+    /// The length in bytes of the longest value (0 without secrets).
+    pub fn longest(&self) -> usize {
+        self.values.iter().map(|(_, v)| v.len()).max().unwrap_or(0)
+    }
+
     /// `text` with every secret's value replaced by `[secret:NAME]`.
     /// Longest first, so a value that contains another is replaced whole.
     pub fn redact(&self, text: &str) -> String {

@@ -176,3 +176,17 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `tests/apply.rs::apply_waiting_for_the_lock_reads_the_log_after_it_gets_the_lock` holds the lock, starts `norn apply`, writes an event, lets go. Without the fix: the error above.
 - **Fix:** the lock first, then the log (`runtime::lock_existing`); SQLite waits up to 5 s for a busy database (D-197).
 - **Lesson:** B-008 added a wait to taking the lock; nobody looked at what had been read before the wait started.
+
+## B-022 — an answer over 10 MiB, or not UTF-8, came back from a service as "HTTP 200, body empty"
+- **Found:** 2026-12-01, by the outside audit (F-005, with a script).
+- **Symptom:** `ext.call` completed with `status 200, body ""` for a body of 11 MB, and for one holding the bytes `FF FE`. The log and the agent were told the service said nothing.
+- **Cause:** `read_to_string()` of `ureq` (a 10 MiB limit, strict UTF-8), with its error dropped by `unwrap_or_default()`.
+- **Reproduced:** `tests/external.rs::a_huge_or_non_utf8_answer_keeps_what_fits`.
+- **Fix:** read at most the limit (plus a margin, B-023), decode lossily, keep what came (D-198).
+- **Lesson:** `unwrap_or_default()` on a read turns "could not read" into "read nothing". The comment above it thought of a broken connection, not of a limit inside the library.
+
+## B-023 — a service's answer was cut to size before secrets were removed from it
+- **Found:** 2026-12-01, by the outside audit (F-008, by reading; not reproduced there).
+- **Symptom:** a service that echoes a secret back, at the point where the answer is cut (`limits.max_output_kb`, or 200 characters in a recovery's message), would leave the secret's first part in the log: redaction only recognises whole values.
+- **Reproduced:** `ext::tests::a_secret_across_the_limit_leaves_no_part_behind` (every cut point across the secret).
+- **Fix:** secrets are removed over the kept part plus the longest secret's length, then the text is cut (D-198).

@@ -4987,6 +4987,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-198 — A service's answer is read up to the limit, decoded lossily, and has its secrets removed before it is cut
+- **Date:** 2026-12-02
+- **Status:** Taken
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** `ext.call` reads the body of the service's answer and keeps at most `limits.max_output_kb` of it. It read the body with a convenience function of `ureq` that gives up on a body over 10 MiB or one that is not valid UTF-8. The error was dropped, so the agent and the log were told "HTTP 200, body empty", which is false (B-022). Now norn reads only what it keeps (plus a small margin), turns bytes that are not UTF-8 into the replacement character `U+FFFD`, and keeps what came even if the connection breaks halfway. The second problem was the order: the body was cut to size first and secrets were removed later. A secret straddling the cut would leave its first part, which no longer matches the secret, so redaction missed it (B-023). Now secrets are removed first, over the kept part plus the length of the longest secret, and then the text is cut.
+
+**The problem.** Audit findings F-005 (shown with a body of 11 MB and one with the bytes `FF FE`) and F-008 (found by reading).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| `as_reader().take(max + margin)`, `from_utf8_lossy`, `redact`, then cut at a character boundary | Taken | Memory bounded by the limit; nothing silently lost; no part of a secret kept |
+| `with_config().limit(max)` | Discarded | Fails on a longer body instead of cutting it |
+| Mark the answer as cut (a new field) | Discarded | Changes the output's shape for one case; the size limit is already in the policy |
+| Redact in the gateway only, as before | Discarded | Too late: by then the text is already cut |
+
+**What this means for the code.** `src/tools/ext.rs`: `read_body(reader, max_body, secrets)`; `Target` carries the policy's secrets (filled by `Target::build`; empty for `Target::plain`). `src/secrets.rs`: `Secrets::longest()`. `src/recovery.rs`: redacts before it shortens the answer to 200 characters. Tests: `tests/external.rs::a_huge_or_non_utf8_answer_keeps_what_fits`; unit tests `ext::tests::a_secret_across_the_limit_leaves_no_part_behind` (every limit from 0 to the whole text) and `a_character_is_never_cut_in_half`.
+
+**Evidence.** The three tests pass. The audit's repro 6 showed the empty bodies on 1.4.1.
+
+**Concepts to learn.** UTF-8 and the replacement character; lossy decoding; why redaction must see whole values.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5249,3 +5275,4 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Code audit | A review of a whole code base by someone outside the work, looking for bugs, weak spots and claims the code does not keep (D-194) |
 | Stale read | Using a value read earlier that another process has changed since, such as the next sequence number of a log (D-197) |
 | `busy_timeout` (SQLite) | How long SQLite waits for another connection to let go of the database before it gives up with `SQLITE_BUSY` (D-197) |
+| Lossy decoding | Turning bytes into text and replacing what is not valid (here, invalid UTF-8) with a placeholder character, `U+FFFD`, instead of failing (D-198) |

@@ -49,11 +49,14 @@ pub struct Target {
     /// PEM of the one certificate authority to trust (`ca_file`, D-157);
     /// `None`: the compiled-in list.
     pub ca_pem: Option<Vec<u8>>,
+    /// The policy's secrets, to take out of the answer before it is cut to
+    /// size (B-023): a secret cut in half would no longer be recognised.
+    pub secrets: crate::secrets::Secrets,
 }
 
 impl Target {
     pub fn plain(url: &str) -> Target {
-        Target { url: url.to_string(), headers: Vec::new(), ca_pem: None }
+        Target { url: url.to_string(), headers: Vec::new(), ca_pem: None, secrets: Default::default() }
     }
 
     /// The target for `url`, with the header templates filled in from
@@ -65,7 +68,7 @@ impl Target {
             Some(f) => Some(std::fs::read(f).with_context(|| format!("reading ca_file {f}"))?),
             None => None,
         };
-        Ok(Target { url: url.to_string(), headers, ca_pem })
+        Ok(Target { url: url.to_string(), headers, ca_pem, secrets: secrets.clone() })
     }
 }
 
@@ -102,9 +105,35 @@ pub fn send(target: &Target, key: &str, payload: &str, timeout: Duration, max_bo
         Err(e) => return Answer::Unknown { why: e.to_string() },
     };
     let status = resp.status().as_u16();
-    // The status line already says what happened. If the body cannot be
-    // read, the answer still stands, with an empty body.
-    let mut body = resp.body_mut().read_to_string().unwrap_or_default();
+    let body = read_body(&mut resp.body_mut().as_reader(), max_body, &target.secrets);
+    match status {
+        200..=299 => Answer::Applied { status, body },
+        400..=499 => Answer::Refused { status, body },
+        other => Answer::Unknown { why: format!("the service answered HTTP {other}") },
+    }
+}
+
+/// At most `max_body` bytes of the answer's body, as text (B-022).
+///
+/// Before, the body was read with ureq's `read_to_string`, which gives up on
+/// a body over 10 MiB or one that is not UTF-8; the error was dropped and
+/// the agent was told "HTTP 200, body empty", which is false. Now only what
+/// is kept is read (plus a little, below), bytes that are not UTF-8 become
+/// U+FFFD, and if the connection breaks halfway, what came is kept. The
+/// status line already says what happened, so the answer stands either way.
+///
+/// Secrets are taken out before the cut, not after (B-023): a secret that
+/// straddles the cut would leave its first part behind, and `redact` only
+/// knows whole values. So the read goes on for the longest secret's length
+/// (and 3 bytes, for a character cut in half) past `max_body`; whatever lies
+/// in that margin is redacted whole and then cut away.
+pub fn read_body(r: &mut impl std::io::Read, max_body: usize, secrets: &crate::secrets::Secrets) -> String {
+    use std::io::Read;
+    let margin = secrets.longest() + 3;
+    let mut bytes = Vec::new();
+    // `read_to_end` keeps what it read before an error (std's contract).
+    let _ = r.take((max_body + margin) as u64).read_to_end(&mut bytes);
+    let mut body = secrets.redact(&String::from_utf8_lossy(&bytes));
     if body.len() > max_body {
         let mut cut = max_body;
         while !body.is_char_boundary(cut) {
@@ -112,11 +141,7 @@ pub fn send(target: &Target, key: &str, payload: &str, timeout: Duration, max_bo
         }
         body.truncate(cut);
     }
-    match status {
-        200..=299 => Answer::Applied { status, body },
-        400..=499 => Answer::Refused { status, body },
-        other => Answer::Unknown { why: format!("the service answered HTTP {other}") },
-    }
+    body
 }
 
 /// Send until there is a definite answer, at most `attempts` times, always
@@ -133,4 +158,30 @@ pub fn send_until_answered(target: &Target, key: &str, payload: &str, timeout: D
         }
     }
     (last, attempts.max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secrets::Secrets;
+
+    /// B-023: a secret that straddles the limit is redacted whole first, so
+    /// no part of its value is kept.
+    #[test]
+    fn a_secret_across_the_limit_leaves_no_part_behind() {
+        let s = Secrets::for_test(&[("TOKEN", "tok-1234567890")]);
+        let text = "0123456789tok-1234567890 and more";
+        for max in 0..text.len() + 2 {
+            let body = read_body(&mut text.as_bytes(), max, &s);
+            assert!(body.len() <= max);
+            assert!(!body.contains("tok-"), "max {max}: {body}");
+        }
+        assert_eq!(read_body(&mut text.as_bytes(), 1000, &s), "0123456789[secret:TOKEN] and more");
+    }
+
+    #[test]
+    fn a_character_is_never_cut_in_half() {
+        let body = read_body(&mut "aé".as_bytes(), 2, &Secrets::default());
+        assert_eq!(body, "a");
+    }
 }
