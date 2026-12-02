@@ -20,7 +20,6 @@
 //! safe to repeat: the verdict record is written only after its work is done,
 //! and doing the work twice gives the same result.
 
-use std::io::Read;
 use std::path::Path;
 use std::time::Instant;
 
@@ -30,7 +29,6 @@ use nix::sys::stat::Mode;
 use nix::unistd::{unlinkat, UnlinkatFlags};
 use serde_json::Value;
 
-use crate::blob::content_hash;
 use crate::checkpoint;
 use crate::faults;
 use crate::log::{self, CallRecord, CallState, Event, EventBody, EventLog};
@@ -299,10 +297,10 @@ fn inspect_write(work: &Path, rel: &str, temp: &str) -> Result<Option<Option<(St
             if !meta.is_file() {
                 return Ok(None);
             }
-            let mut bytes = Vec::new();
-            f.read_to_end(&mut bytes)?;
+            // Read in pieces: only the hash is needed (D-201).
+            let hash = crate::blob::content_hash_of(&mut f)?;
             use std::os::unix::fs::PermissionsExt;
-            Ok(Some(Some((content_hash(&bytes), meta.permissions().mode() & 0o7777))))
+            Ok(Some(Some((hash, meta.permissions().mode() & 0o7777))))
         }
     }
 }

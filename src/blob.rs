@@ -10,7 +10,25 @@ use sha2::{Digest, Sha256};
 
 /// `sha256:<64 hex digits>` of the given bytes.
 pub fn content_hash(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+    hex(&Sha256::digest(bytes))
+}
+
+/// The same as `content_hash`, of everything `r` gives, read in pieces: a
+/// large file is hashed without being held in memory whole (D-201).
+pub fn content_hash_of(mut r: impl std::io::Read) -> std::io::Result<String> {
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => return Ok(hex(&h.finalize())),
+            Ok(n) => h.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn hex(digest: &[u8]) -> String {
     let mut s = String::with_capacity(7 + 64);
     s.push_str("sha256:");
     for b in digest {
@@ -70,6 +88,14 @@ impl BlobStore {
 
 #[cfg(test)]
 mod tests {
+    /// D-201: the streamed hash is the same as the hash of the whole.
+    #[test]
+    fn the_streamed_hash_equals_the_hash_of_the_whole() {
+        let big: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 256) as u8).collect();
+        assert_eq!(super::content_hash_of(&big[..]).unwrap(), super::content_hash(&big));
+        assert_eq!(super::content_hash_of(&b""[..]).unwrap(), super::content_hash(b""));
+    }
+
     use super::*;
 
     #[test]

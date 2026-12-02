@@ -491,10 +491,10 @@ impl Gateway {
                         if !d.allowed {
                             return Decided::Deny(d);
                         }
-                        match fstool::current_bytes(&target) {
+                        match fstool::current_size(&target) {
                             Err(e) => Decided::Fail(d, e),
                             Ok(None) => Decided::Fail(d, ToolError::new(format!("`{}` does not exist; nothing to delete", target.rel))),
-                            Ok(Some(bytes)) => Decided::Allow(d, Approved::Delete { target, bytes: bytes.len() as u64 }),
+                            Ok(Some(bytes)) => Decided::Allow(d, Approved::Delete { target, bytes }),
                         }
                     }
                     Err(e) => match beneath::lexical_rel(path).map(|r| policy.check_path(Access::Write, &r)) {

@@ -5061,6 +5061,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-201 — Files are hashed and compared in pieces, not read into memory whole
+- **Date:** 2026-12-02
+- **Status:** Taken
+- **Area:** durability
+- **ADR:** none
+
+**In plain words.** To know whether a file changed, norn compares it with its copy in a checkpoint, or works out its hash. Until now it read each file into memory whole for that, and for a comparison both files at once. A 1 GB file in a workspace meant 2 GB of memory for one comparison. Now files are read in pieces of 64 KiB: a comparison stops at the first piece that differs, and a hash is fed piece by piece. `fs.delete`, which only needs the size of the file it deletes (for the log), now asks the kernel for it (`fstat`) instead of reading the file.
+
+**The problem.** Audit finding F-010: `checkpoint::same`, the "mode only?" check of `norn apply`, `fs::current_hash` (the hash of a file before `fs.write`, `fs.edit`, `fs.delete`, written into the intent) and `recovery::inspect_write` all used `std::fs::read` or `read_to_end`.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Read in 64 KiB pieces: `checkpoint::same_contents`, `blob::content_hash_of` | Taken | The same results, bounded memory; no new dependency |
+| Compare by hash only | Discarded | Still reads both files whole once, and a comparison can stop at the first difference |
+| Memory-map the files (`mmap`) | Discarded | Needs `unsafe`, and a file that is cut short while mapped kills the process with `SIGBUS` |
+| `fs.edit` reads in pieces too | Discarded | It needs the whole text to find and replace in it; a file of text the model edits is small |
+
+**What this means for the code.** `src/blob.rs`: `content_hash_of(reader)`. `src/checkpoint.rs`: `same_contents(a, b)`, used by `same` and by `apply_changes`. `src/tools/fs.rs`: `current_file` (the checks that were in `current_bytes`), `current_hash` streams, new `current_size`; `current_bytes` stays for `fs.edit`. `src/gateway.rs`: `fs.delete` uses `current_size`. `src/recovery.rs`: `inspect_write` streams. Tests: `blob::tests::the_streamed_hash_equals_the_hash_of_the_whole`, `checkpoint::tests::same_contents_compares_large_files_piece_by_piece` (differences in the first piece, a later one, the last byte, and a length difference).
+
+**Evidence.** The two unit tests pass; the existing recovery cells (which compare hashes after a kill) pass in `make test` (D-202). No memory measurement was made: the claim is only that no whole file is held, which the code shows.
+
+**Concepts to learn.** Streaming (reading in pieces); `fstat`; memory mapping and `SIGBUS`.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5325,3 +5351,4 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Stale read | Using a value read earlier that another process has changed since, such as the next sequence number of a log (D-197) |
 | `busy_timeout` (SQLite) | How long SQLite waits for another connection to let go of the database before it gives up with `SQLITE_BUSY` (D-197) |
 | Lossy decoding | Turning bytes into text and replacing what is not valid (here, invalid UTF-8) with a placeholder character, `U+FFFD`, instead of failing (D-198) |
+| Streaming (reading in pieces) | Processing a file a fixed-size piece at a time, so memory use does not grow with the file (D-201) |

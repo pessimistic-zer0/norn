@@ -293,9 +293,41 @@ fn same(base: &Path, work: &Path, rel: &str, a: &Entry, b: &Entry) -> Result<boo
         if a.size != b.size {
             return Ok(false);
         }
-        return Ok(std::fs::read(base.join(rel))? == std::fs::read(work.join(rel))?);
+        return same_contents(&base.join(rel), &work.join(rel));
     }
     Ok(true)
+}
+
+/// Do two files hold the same bytes? Read side by side in pieces, so two
+/// large files are never held in memory whole, and the first difference
+/// ends the reading (D-201; before, both were read whole with `fs::read`).
+fn same_contents(a: &Path, b: &Path) -> Result<bool> {
+    use std::io::Read;
+    let (mut fa, mut fb) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+    let (mut ba, mut bb) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        // `read` may return less than asked; fill each buffer as far as the
+        // file goes, so the two pieces line up.
+        let fill = |f: &mut std::fs::File, buf: &mut [u8]| -> std::io::Result<usize> {
+            let mut n = 0;
+            while n < buf.len() {
+                match f.read(&mut buf[n..]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(n)
+        };
+        let (na, nb) = (fill(&mut fa, &mut ba)?, fill(&mut fb, &mut bb)?);
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
 }
 
 /// Handle on the parent folder of `rel` inside `work`, refusing symlinks on
@@ -783,7 +815,7 @@ pub fn apply_changes(base: &Path, work: &Path, target: &Path, scratch: impl Fn(&
                 Kind::File => {
                     out.changes.push(match old {
                         // Same content, other mode: say so, it is the common case of `chmod +x`.
-                        Some(o) if o.kind == Kind::File && o.size == n.size && std::fs::read(base.join(rel))? == std::fs::read(work.join(rel))? => {
+                        Some(o) if o.kind == Kind::File && o.size == n.size && same_contents(&base.join(rel), &work.join(rel))? => {
                             format!("mode {rel} {} -> {}", mode(o.mode), mode(n.mode))
                         }
                         Some(_) => format!("M {rel}"),
@@ -926,6 +958,30 @@ fn symlink_on_the_way(root: &Path, rel: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D-201: `same_contents` reads in 64 KiB pieces; differences in the
+    /// first piece, in a later one, at the very end, and in length.
+    #[test]
+    fn same_contents_compares_large_files_piece_by_piece() {
+        let dir = std::env::temp_dir().join(format!("norn-same-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let write = |name: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            dir.join(name)
+        };
+        let a = write("a", &big);
+        assert!(same_contents(&a, &write("same", &big)).unwrap());
+        for at in [0, 70_000, big.len() - 1] {
+            let mut other = big.clone();
+            other[at] ^= 1;
+            assert!(!same_contents(&a, &write("other", &other)).unwrap(), "difference at {at}");
+        }
+        assert!(!same_contents(&a, &write("short", &big[..big.len() - 1])).unwrap());
+        assert!(same_contents(&write("e1", b""), &write("e2", b"")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn scratch_paths_are_left_out_of_a_checkpoint_and_stay_in_the_workspace() {

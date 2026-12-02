@@ -22,7 +22,6 @@ use nix::fcntl::{openat, renameat, OFlag, ResolveFlag};
 use nix::sys::stat::{fstat, fstatat, Mode, SFlag};
 use nix::unistd::{unlinkat, UnlinkatFlags};
 
-use crate::blob::content_hash;
 use crate::sandbox::beneath;
 use crate::tools::{ListEntry, ToolError};
 
@@ -276,12 +275,37 @@ pub fn open_for_write(work: &Path, path: &str) -> Result<OpenedParent, ToolError
 /// A symlink or any other non-regular file there is refused: replacing it
 /// would make reconciliation ambiguous, and following it is never wanted.
 pub fn current_hash(t: &WriteTarget) -> Result<Option<String>, ToolError> {
-    Ok(current_bytes(t)?.map(|bytes| content_hash(&bytes)))
+    match current_file(t)? {
+        None => Ok(None),
+        // Read in pieces: the file may be large, and only its hash is kept (D-201).
+        Some(f) => crate::blob::content_hash_of(f).map(Some).map_err(|e| io(&t.rel, e)),
+    }
 }
 
 /// The bytes of the file at the target now, or `None` if there is none.
 /// Refuses a symlink or any other non-regular file, as `current_hash` says.
 pub fn current_bytes(t: &WriteTarget) -> Result<Option<Vec<u8>>, ToolError> {
+    match current_file(t)? {
+        None => Ok(None),
+        Some(mut f) => {
+            let mut bytes = Vec::new();
+            f.read_to_end(&mut bytes).map_err(|e| io(&t.rel, e))?;
+            Ok(Some(bytes))
+        }
+    }
+}
+
+/// The size of the file at the target now, from `fstat`, without reading
+/// it (`fs.delete` needs only this; D-201).
+pub fn current_size(t: &WriteTarget) -> Result<Option<u64>, ToolError> {
+    match current_file(t)? {
+        None => Ok(None),
+        Some(f) => f.metadata().map(|m| Some(m.len())).map_err(|e| io(&t.rel, e)),
+    }
+}
+
+/// The regular file at the target, opened for reading, or `None`.
+fn current_file(t: &WriteTarget) -> Result<Option<File>, ToolError> {
     if !t.missing.is_empty() {
         return Ok(None); // its folder does not exist yet, so neither does the file
     }
@@ -294,9 +318,7 @@ pub fn current_bytes(t: &WriteTarget) -> Result<Option<Vec<u8>>, ToolError> {
             if SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT != SFlag::S_IFREG {
                 return Err(ToolError::new(format!("`{}` exists and is not a regular file", t.rel)));
             }
-            let mut bytes = Vec::new();
-            File::from(fd).read_to_end(&mut bytes).map_err(|e| io(&t.rel, e))?;
-            Ok(Some(bytes))
+            Ok(Some(File::from(fd)))
         }
     }
 }
