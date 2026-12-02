@@ -205,3 +205,9 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `mcp::tests::the_instructions_say_what_the_policy_says_about_the_network`.
 - **Fix:** the sentence is built from the policy (D-200).
 - **Lesson:** text written for a model is part of the interface; a new feature has to update it like any other output.
+
+## B-026 — a secret whose value holds `{secret:` is expanded again, or forever (not fixed)
+- **Found:** 2026-12-01, by the outside audit (F-004, with a script: `TOK='12345678{secret:TOK}'` made `norn run` spin at 100% CPU).
+- **Symptom:** a header template with such a secret loops forever, or expands another secret, or fails with `unknown secret`.
+- **Cause:** `Secrets::expand` searches from the start again after each replacement, so it searches the value it just put in.
+- **Not fixed (D-194):** only the person who writes the policy and sets the secrets controls their values; no agent or service can reach this. Fixing it means scanning forward past each value put in.

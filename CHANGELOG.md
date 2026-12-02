@@ -2,9 +2,31 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.4.2 (2026-12-02)
+
+A bug-fix release after an outside audit of the code (`audit/2026-12-01/`; D-194). Nothing new is added; every execution folder of 1.x reads as before.
+
+### Fixed
+
+- **B-019**: a run whose command left a symlink in a scratch folder (`node_modules/.bin`, a virtualenv, a test cache) ended with `diff failed` and without its patch; `norn finish` and `norn trace --diff` failed the same way (D-195).
+- **B-020**: `norn apply` stopped halfway, with `EACCES`, on a folder the run left read-only (a new `0555` folder with files in it, or an existing one the run unlocked, changed and locked again). Folder modes are now set last (D-196).
+- **B-021**: `norn apply`, `recover`, `finish`, `run --resume` and `norn mcp` reopening an execution read the event log before taking its lock; with a second norn process on the same execution, `apply` could change the repository and then fail with `UNIQUE constraint failed: events.seq`, leaving no `result.applied` (D-197).
+- **B-022**: an `ext.call` answer over 10 MiB, or one that is not UTF-8, was recorded as an empty body. Now the first `limits.max_output_kb` of it are kept, with invalid bytes shown as `U+FFFD` (D-198).
+- **B-023**: a service's answer was cut to size before secrets were removed from it, so a secret across the cut could leave its first part in the log (D-198).
+- **B-024**: a queued LLM task that began with `-` could never start; `--task` now accepts such text (D-199).
+- **B-025**: `norn mcp` told the model "there is no network" even when the policy's `[network] allow` named hosts; it now names them (D-200).
+
+### Changed
+
+- Files are compared and hashed in pieces of 64 KiB instead of being read into memory whole (checkpoint comparisons, `norn apply`, the hashes in intents, recovery); `fs.delete` reads only the file's size (D-201).
+
+### Known, not fixed
+
+- B-026: a secret whose value contains `{secret:` makes header expansion loop. Only the policy's author sets secret values (D-194).
+
 ## 1.4.1 (2026-11-29)
 
-Tagged `v1.4.1` on the commit CI run 46261869582 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-192). The last version: the project is finished here (D-193).
+Tagged `v1.4.1` on the commit CI run 46261869582 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-192). The project was closed here (D-193), and reopened once for 1.4.2 (D-194).
 
 ### Fixed
 

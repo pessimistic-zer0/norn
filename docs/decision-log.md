@@ -5087,6 +5087,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-202 — Version 1.4.2, and the audit report kept in the repository with relative links
+- **Date:** 2026-12-02
+- **Status:** Taken (carries out D-194)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The fixes of D-195 to D-201 are released as 1.4.2, a bug-fix version: nothing is added, and every execution folder of 1.x reads as before. The audit report that led to them is kept in `audit/2026-12-01/`, where Prince put it, so a reader can see what was claimed and compare it with what was done. Its links pointed at files on the development machine (`file:///home/…`); they were made relative to the repository, and nothing else in it was changed. As for every version, the tag `v1.4.2` waits for a green CI run on the release commit (D-113).
+
+**The problem.** A version number for the fixes, and a place for the report they answer.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| 1.4.2 | Taken | Fixes only; the compatibility promise (`docs/compatibility.md`) holds |
+| Keep the report in `audit/2026-12-01/` with relative links | Taken | The record of why 1.4.2 exists; absolute links to one machine work nowhere else |
+| Move it into `docs/` | Discarded | It is someone else's document, not one of the project's; its own folder says so |
+| Leave the report out of the repository | Discarded | `docs/bugs.md` and D-194 cite it as where each bug was found |
+
+**What this means for the code.** `Cargo.toml` version 1.4.2. `CHANGELOG.md`, the README's opening, the spec's road-map paragraph and `CLAUDE.md` "Current status" name the release.
+
+**Evidence.** `nix develop -c make test`: 322 passed, 0 failed (312 at 1.4.1, plus the 10 new tests of D-195 to D-201). `cargo clippy --all-targets -- -D warnings`: no warnings. Not yet run: CI on Ubuntu (`fhs`, AppArmor), Debian 12, the release archive, and the 200-kill suites at full size.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |
