@@ -5037,6 +5037,30 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-200 — The MCP instructions say what the policy says about the network
+- **Date:** 2026-12-02
+- **Status:** Taken
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** When an MCP client connects, `norn mcp` sends a short text that tells the model how the tools work. It always said "there is no network". Since v3 (D-160), a policy can allow commands to reach some hosts, so for such a policy the text was false and a model could give up on installing a package it was allowed to fetch (B-025). Now the sentence follows the policy: "there is no network", or "commands reach the network only through a proxy, and only these hosts: …".
+
+**The problem.** B-025, audit finding F-013.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Build the text from the policy, naming the allowed hosts | Taken | The hosts are what a model needs to know; they are in the policy the person wrote, not secret |
+| Drop the sentence | Discarded | "There is no network" is useful to a model when it is true |
+
+**What this means for the code.** `src/mcp.rs`: `instructions(&Policy)` replaces the constant `INSTRUCTIONS`. Test: `mcp::tests::the_instructions_say_what_the_policy_says_about_the_network`.
+
+**Evidence.** The test passes.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

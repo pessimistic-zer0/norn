@@ -56,10 +56,25 @@ const INVALID_PARAMS: i64 = -32602;
 const INTERNAL_ERROR: i64 = -32603;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
-const INSTRUCTIONS: &str = "These tools work on a copy of one repository, inside a sandbox, under a policy. \
+/// What the client is told at the start. The sentence about the network
+/// follows the policy (B-025): before, it always said "there is no
+/// network", which was false for a policy with `[network] allow` (D-160).
+pub fn instructions(policy: &Policy) -> String {
+    let network = if policy.network.allow.is_empty() {
+        "there is no network".to_string()
+    } else {
+        format!(
+            "commands reach the network only through a proxy, and only these hosts: {} (other hosts are refused)",
+            policy.network.allow.join(", ")
+        )
+    };
+    format!(
+        "These tools work on a copy of one repository, inside a sandbox, under a policy. \
 Paths are relative to the repository root. Commands are lists of arguments run without a shell, and only those the policy allows; \
-there is no network. A refused call did nothing and says why. The original repository is never changed: when the work is done, \
-the person takes the result with `norn finish` and `norn apply`.";
+{network}. A refused call did nothing and says why. The original repository is never changed: when the work is done, \
+the person takes the result with `norn finish` and `norn apply`."
+    )
+}
 
 /// What `norn mcp` was started with.
 pub struct Config {
@@ -237,7 +252,7 @@ impl Server {
             "protocolVersion": version,
             "capabilities": {"tools": {}},
             "serverInfo": server_info(),
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions(&self.policy),
         }})
     }
 
@@ -275,7 +290,7 @@ impl Server {
             "supportedVersions": [MODERN],
             "capabilities": {"tools": {}},
             "_meta": {"io.modelcontextprotocol/serverInfo": server_info()},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions(&self.policy),
             // The tool list cannot change while this process runs, but a
             // new process may read a changed policy; 0 says "may fetch again
             // whenever needed".
@@ -538,5 +553,21 @@ pub fn take_stdout() -> Result<File> {
             return Err(io::Error::last_os_error()).context("pointing standard output at standard error");
         }
         Ok(File::from_raw_fd(proto))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// B-025: the client was told "there is no network" whatever the policy said.
+    #[test]
+    fn the_instructions_say_what_the_policy_says_about_the_network() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/policies/nix.toml")).unwrap();
+        let none = Policy::parse(&text).unwrap();
+        assert!(instructions(&none).contains("there is no network"));
+        let some = Policy::parse(&format!("{text}\n[network]\nallow = [\"pypi.org\", \"*.pythonhosted.org\"]\n")).unwrap();
+        let said = instructions(&some);
+        assert!(!said.contains("no network") && said.contains("only these hosts: pypi.org, *.pythonhosted.org"), "{said}");
     }
 }

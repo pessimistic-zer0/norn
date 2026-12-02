@@ -197,3 +197,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Cause:** the runner started `norn run --task <text>` with the text as its own word, which `clap` read as an option.
 - **Reproduced:** `tests/llm_agent.rs::a_queued_task_that_begins_with_a_dash_reaches_the_model`.
 - **Fix:** `--task` accepts values that begin with `-`, and the runner passes `--task=<text>` (D-199).
+
+## B-025 — `norn mcp` told the model "there is no network" even when the policy allowed some hosts
+- **Found:** 2026-12-01, by the outside audit (F-013, by reading).
+- **Symptom:** the instructions sent at the start of an MCP session were the same for every policy.
+- **Cause:** a constant written in v2, before the network allow-list (v3, D-160).
+- **Reproduced:** `mcp::tests::the_instructions_say_what_the_policy_says_about_the_network`.
+- **Fix:** the sentence is built from the policy (D-200).
+- **Lesson:** text written for a model is part of the interface; a new feature has to update it like any other output.
