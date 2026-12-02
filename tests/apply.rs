@@ -233,3 +233,46 @@ fn a_run_that_changed_nothing_has_nothing_to_apply_and_caches_are_not_applied() 
     assert!(!repo.join(".pytest_cache").exists(), "a cache was applied");
     assert!(!t.events(&id).iter().any(|e| e["type"] == "result.applied"));
 }
+
+/// B-020: a folder the run left read-only got its mode before its files,
+/// so `norn apply` failed with EACCES halfway and left the repository half
+/// changed. Two cases: a new read-only folder with a file in it, and an
+/// existing read-only folder the run unlocked, changed and locked again.
+#[test]
+fn apply_writes_into_folders_the_run_left_read_only() {
+    let t = TestEnv::new("apply-readonly-dirs").with_policy_text(&policy_with_python());
+    let repo = t.root.join("repo");
+    assert!(std::process::Command::new("cp").arg("-a").arg(repo_root().join("examples/demo-repo")).arg(&repo).status().unwrap().success());
+    std::fs::create_dir(repo.join("src/locked")).unwrap();
+    std::fs::write(repo.join("src/locked/a.py"), "a = 1\n").unwrap();
+    std::fs::set_permissions(repo.join("src/locked"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let code = r#"
+import os
+os.makedirs("/work/src/ro/deep")
+open("/work/src/ro/f.py", "w").write("x = 1\n")
+open("/work/src/ro/deep/g.py", "w").write("y = 2\n")
+os.chmod("/work/src/ro/deep", 0o500)
+os.chmod("/work/src/ro", 0o555)
+os.chmod("/work/src/locked", 0o755)
+open("/work/src/locked/b.py", "w").write("b = 2\n")
+os.remove("/work/src/locked/a.py")
+os.chmod("/work/src/locked", 0o555)
+"#;
+    let script = t.write_script("s.toml", &format!("task = \"read-only folders\"\n[[step]]\ntool = \"exec\"\nargv = [\"python3\", \"-c\", '''{code}''']\n"));
+    let id = t.run_script_on(script.to_str().unwrap(), &repo);
+    assert!(t.events(&id).iter().any(|e| e["type"] == "tool.completed" && e["call_id"] == 1));
+
+    let out = t.output(&["apply", &id]);
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let mode = |rel: &str| std::fs::metadata(repo.join(rel)).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(std::fs::read_to_string(repo.join("src/ro/f.py")).unwrap(), "x = 1\n");
+    assert_eq!((mode("src/ro"), mode("src/ro/deep")), (0o555, 0o500));
+    assert_eq!(std::fs::read_to_string(repo.join("src/locked/b.py")).unwrap(), "b = 2\n");
+    assert!(!repo.join("src/locked/a.py").exists());
+    assert_eq!(mode("src/locked"), 0o555);
+    assert!(t.events(&id).iter().any(|e| e["type"] == "result.applied"));
+    // Unlock, so the test folder can be removed.
+    for d in ["src/ro/deep", "src/ro", "src/locked"] {
+        std::fs::set_permissions(repo.join(d), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}

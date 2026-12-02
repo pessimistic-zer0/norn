@@ -232,7 +232,7 @@ pub fn run_cp(src: &Path, dst: &Path) -> Result<()> {
 // exec's cgroup has been destroyed), so nothing can swap paths meanwhile.
 // ---------------------------------------------------------------------------
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
@@ -721,7 +721,7 @@ pub struct Applied {
 }
 
 enum Op {
-    Dir { rel: String, mode: u32, exists: bool },
+    Dir { rel: String, exists: bool },
     File { rel: String, mode: u32 },
     Link { rel: String, to: PathBuf, replace: bool },
     Delete { rel: String, dir: bool },
@@ -778,7 +778,7 @@ pub fn apply_changes(base: &Path, work: &Path, target: &Path, scratch: impl Fn(&
                         Some(o) => format!("mode {rel}/ {} -> {}", mode(o.mode), mode(n.mode)),
                         None => format!("A {rel}/"),
                     });
-                    ops.push(Op::Dir { rel: rel.clone(), mode: n.mode, exists: old.is_some() });
+                    ops.push(Op::Dir { rel: rel.clone(), exists: old.is_some() });
                 }
                 Kind::File => {
                     out.changes.push(match old {
@@ -814,16 +814,47 @@ pub fn apply_changes(base: &Path, work: &Path, target: &Path, scratch: impl Fn(&
 
     let root = crate::sandbox::beneath::open_root(target).context("opening the repository")?;
     // Additions and changes first, in path order, so a folder exists before
-    // what goes into it. Deletions after, deepest first.
+    // what goes into it. Deletions after, deepest first. Folder modes last,
+    // deepest first (B-020). Before, a new folder got its mode as soon as it
+    // was made, and an existing read-only folder (0555) was written into as
+    // it stood: either way, writing into a folder the run left read-only
+    // failed with EACCES halfway through the apply. Now every folder that
+    // gets a change, or is a change, may be written by its owner until the
+    // end, and then gets the mode it has in the run's result (in the
+    // repository too, a read-only folder stayed so only if the run, which
+    // started from the same folder, unlocked and locked it again).
+    // `workspace::copy_dir` already set folder modes last.
+    let rel_of = |op: &Op| -> String {
+        match op {
+            Op::Dir { rel, .. } | Op::File { rel, .. } | Op::Link { rel, .. } | Op::Delete { rel, .. } => rel.clone(),
+        }
+    };
+    let mut folders: BTreeSet<String> = ops.iter().filter_map(|op| rel_of(op).rsplit_once('/').map(|(p, _)| p.to_string())).collect();
+    folders.extend(ops.iter().filter_map(|op| if let Op::Dir { rel, .. } = op { Some(rel.clone()) } else { None }));
+    let owner_may_write = |rel: &str| -> Result<()> {
+        let (parent, name) = parent_of(&root, rel)?;
+        let p = via_fd(&parent, &name);
+        let m = std::fs::symlink_metadata(&p)?;
+        if m.is_dir() && m.permissions().mode() & 0o700 != 0o700 {
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode((m.permissions().mode() & 0o7777) | 0o700))?;
+        }
+        Ok(())
+    };
+    // Shallow first: a locked folder must be opened before what is inside it.
+    for rel in &folders {
+        if scan_one(target, rel).is_some_and(|e| e.kind == Kind::Dir) {
+            owner_may_write(rel).with_context(|| format!("opening `{rel}` for writing"))?;
+        }
+    }
+    for op in &ops {
+        if let Op::Dir { rel, exists: false, .. } = op {
+            let (parent, name) = parent_of(&root, rel)?;
+            nix::sys::stat::mkdirat(&parent, name.as_str(), nix::sys::stat::Mode::from_bits_truncate(0o755)).with_context(|| format!("creating `{rel}`"))?;
+        }
+    }
     for op in ops.iter().filter(|op| !matches!(op, Op::Delete { .. })) {
         match op {
-            Op::Dir { rel, mode, exists } => {
-                let (parent, name) = parent_of(&root, rel)?;
-                if !exists {
-                    nix::sys::stat::mkdirat(&parent, name.as_str(), nix::sys::stat::Mode::from_bits_truncate(0o755)).with_context(|| format!("creating `{rel}`"))?;
-                }
-                std::fs::set_permissions(via_fd(&parent, &name), std::fs::Permissions::from_mode(*mode))?;
-            }
+            Op::Dir { .. } => {}
             Op::File { rel, mode } => {
                 let (parent, name) = parent_of(&root, rel)?;
                 // Written under another name and renamed into place, so the
@@ -872,6 +903,16 @@ pub fn apply_changes(base: &Path, work: &Path, target: &Path, scratch: impl Fn(&
             Err(nix::errno::Errno::ENOTEMPTY) | Err(nix::errno::Errno::EEXIST) if dir => out.kept_folders.push(rel.clone()),
             Err(e) => return Err(e).with_context(|| format!("removing `{rel}`")),
         }
+    }
+    // Each folder's mode as the run left it; a folder the run removed is gone.
+    let mut dirs: Vec<(&String, u32)> = folders.iter().filter_map(|rel| b.get(rel).filter(|e| e.kind == Kind::Dir).map(|e| (rel, e.mode))).collect();
+    dirs.sort_by_key(|(rel, _)| std::cmp::Reverse(rel.matches('/').count()));
+    for (rel, mode) in dirs {
+        if scan_one(target, rel).is_none() {
+            continue;
+        }
+        let (parent, name) = parent_of(&root, rel)?;
+        std::fs::set_permissions(via_fd(&parent, &name), std::fs::Permissions::from_mode(mode)).with_context(|| format!("setting the mode of `{rel}`"))?;
     }
     Ok(ApplyResult::Done(out))
 }

@@ -4936,6 +4936,31 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-196 — `norn apply` sets folder modes last, deepest first, and may write in every folder it changes until then
+- **Date:** 2026-12-02
+- **Status:** Taken (carries out D-108's "all or nothing" for read-only folders)
+- **Area:** tooling
+- **ADR:** none
+
+**In plain words.** A folder whose mode is `0555` is read-only: nobody, not even its owner, may make files in it. `norn apply` gave a new folder its final mode as soon as it made it, and only then wrote the files inside, which failed. It also wrote into an existing read-only folder as it stood. In the sandbox, a command can only write in such a folder by unlocking it, writing, and locking it again, so the result looks unchanged but the folder's contents changed. Either way the apply stopped halfway (B-020). Now, before anything is written, every folder that will receive a change is made writable for its owner. At the end, deepest first, each one gets the mode it has in the run's result. Copying the repository at the start (`workspace::copy_dir`) already worked this way.
+
+**The problem.** B-020, audit finding F-003. The first version of this fix only looked at folders whose mode the run changed. The new test showed the second case: `src/locked` is `0555` before and after, with other files inside, so there is no "folder" change for it at all.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Owner-writable for the parent of every change and every changed folder; final modes from the result at the end, deepest first | Taken | Covers new folders and existing locked ones; the final mode is what the run left, which `apply` promises |
+| Only defer the mode of folders whose mode changed | Discarded | Misses a locked folder whose contents changed (the test's second case) |
+| Refuse to apply into read-only folders | Discarded | The run's result is legitimate; the person would have to do it by hand |
+
+**What this means for the code.** `checkpoint::apply_changes`: a set `folders` (parents of every op, and every `Op::Dir`); a first pass makes the existing ones owner-writable (`mode | 0o700`), shallow first; new folders are made `0755`; files, links and deletions as before; then each folder still in the result gets its mode, deepest first. `Op::Dir` no longer carries a mode. Test: `tests/apply.rs::apply_writes_into_folders_the_run_left_read_only` (a new `0555` folder holding a `0500` folder, both with files; an existing `0555` folder unlocked, changed and locked again).
+
+**Evidence.** On the code of `dd4d81f`, the new test fails with `Error: creating src/locked/b.py … EACCES`. With the change, all 8 tests of `tests/apply.rs` pass. If an apply fails halfway now, folders it opened may be left owner-writable; that is more permissive for the owner only, and the person sees the error.
+
+**Concepts to learn.** Unix folder permissions (`w` to create entries, `x` to pass through); doing the most restrictive step last.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5067,6 +5092,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-11-29 | CI refused the B-018 test for a lint (`for loop over a single element`) that the development machine's clippy does not report (D-187) | Run `cargo clippy --all-targets -- -D warnings` as CI does; CI's newer toolchain may still know more lints |
 | 2026-12-02 | An outside audit (another AI model, `audit/2026-12-01/`) found three bugs that break norn's promises and that 312 tests, the 200-kill suites and four trials had not: B-019, B-021, B-020 (D-194) | The suites test what they were written to test. A reader who comes fresh, without the project's assumptions, finds what the authors did not think to try. Each claim still had to be checked against the code before it was trusted |
 | 2026-12-02 | B-019 came from two correct decisions meeting: D-050 accepted `diff`'s complaints by *counting* them, and D-099 (two days later) stopped counting the links in scratch folders. Neither entry mentions the other | A check that counts is fragile against any later filter. When a later change filters a list, look for every place that relies on its length |
+| 2026-12-02 | The first fix for B-020 only deferred the mode of folders whose mode changed. Its own test failed: a folder that is `0555` before and after, unlocked and locked again by the command, has no change of its own, only changes inside it (D-196) | Write the test from what the sandbox lets a command do, not from what the code's list of changes contains |
 
 ## Glossary
 

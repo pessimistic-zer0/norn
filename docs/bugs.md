@@ -160,3 +160,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `tests/hardening.rs::a_symlink_a_command_leaves_in_a_scratch_folder_does_not_break_the_patch`. Without the fix it fails with the error above.
 - **Fix:** each complaint is matched by its path to a symlink on one side only, scratch or not (D-195).
 - **Lesson:** a check that counts breaks silently when a later change filters what it counts.
+
+## B-020 — `norn apply` stopped halfway on a folder the run left read-only
+- **Found:** 2026-12-01, by the outside audit (F-003, with a script).
+- **Symptom:** `Error: creating src/ro/f.py … EACCES: Permission denied`; the repository was left with the folder made and its files missing, and a second `norn apply` failed the same way.
+- **Cause:** a new folder got its final mode (here `0555`) as soon as it was made, before its files were written; and an existing read-only folder that the run had unlocked, changed and locked again was written into as it stood.
+- **Reproduced:** `tests/apply.rs::apply_writes_into_folders_the_run_left_read_only`. On 1.4.1 it fails on `src/locked/b.py` with EACCES.
+- **Fix:** every folder that receives a change is made writable for its owner first; folder modes are set last, deepest first, to what the run left (D-196).
+- **Lesson:** the copy at the start of a run (`workspace::copy_dir`) already set folder modes last; the copy back did not do the same.
