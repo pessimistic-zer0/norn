@@ -131,16 +131,37 @@ fn long_answers_are_cut_at_the_limit() {
 }
 
 /// A one-shot server that answers HTTP 200 with `body` (B-022).
+///
+/// It reads the whole request before answering and the rest of the input
+/// before closing: a socket closed with unread bytes in it is reset by
+/// Linux, and the client can lose the answer already sent (CI run
+/// 47084715313; the client may send the headers and the body apart).
 fn answer_once(body: Vec<u8>) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         if let Some(Ok(mut conn)) = listener.incoming().next() {
+            let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
+            let mut req = Vec::new();
             let mut buf = [0u8; 2048];
-            let _ = conn.read(&mut buf);
+            let complete = |req: &[u8]| {
+                let Some(end) = req.windows(4).position(|w| w == b"\r\n\r\n") else { return false };
+                let head = String::from_utf8_lossy(&req[..end]).to_ascii_lowercase();
+                let len = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                req.len() >= end + 4 + len
+            };
+            while !complete(&req) {
+                match conn.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => req.extend_from_slice(&buf[..n]),
+                }
+            }
             let _ = write!(conn, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             let _ = conn.write_all(&body);
+            let _ = conn.shutdown(std::net::Shutdown::Write);
+            // Wait for the client to close its side, reading what is left.
+            while matches!(conn.read(&mut buf), Ok(n) if n > 0) {}
         }
     });
     format!("http://127.0.0.1:{port}/apply")
