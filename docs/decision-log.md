@@ -4895,7 +4895,7 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 | F-007 a queued task that begins with `-` cannot start | Fixed (B-024, D-199) | Should fix: one attribute |
 | F-013 the MCP instructions say "there is no network" whatever the policy says | Fixed (B-025, D-200) | Should fix: wrong for every policy with `[network] allow` |
 | F-010 whole files read into memory to compare or hash them | Done (D-201) | Prince asked for it; memory use, not correctness |
-| F-004 a secret's value that holds `{secret:` loops or expands again | Not fixed (B-026) | Only the person who writes the policy and sets the secrets controls those values; no agent or service can reach it |
+| F-004 a secret's value that holds `{secret:` loops or expands again | Not fixed (B-026); fixed later in 1.4.3 (D-204) | Only the person who writes the policy and sets the secrets controls those values; no agent or service can reach it |
 | F-006 the network proxy waits for a connection still being made when a command ends | Not fixed | A delay at the end of a call (10 s per address that does not answer), not a wrong result; not reproduced by the audit |
 | F-009 a file that became a folder is shown in the patch with host paths and is not filtered for scratch | Not fixed | Not reproduced; at worst one line of the patch is wrong; `norn apply` refuses that change anyway ("a folder became a file") |
 | F-011 multiplications on limits could overflow | Not fixed | Needs absurd values in the policy, which its author writes |
@@ -5134,6 +5134,32 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-204 — Reopened for 1.4.3: B-026 fixed after all
+- **Date:** 2026-12-03
+- **Status:** Taken (reopens the project once more, for this release only; changes the "not fixed" of B-026 in D-194)
+- **Area:** scope, secrets
+- **ADR:** none
+
+**In plain words.** In 1.4.2 one audit finding was left as known: B-026 (F-004), where a secret whose value contains the text `{secret:` makes norn put values into a header again and again, sometimes forever. It was left because only the person who writes the policy chooses secret values. After the release Prince asked to fix it anyway, since the fix is small and has no downside. `Secrets::expand` now reads the header template once, from left to right: each `{secret:NAME}` is replaced by its value, and the search goes on *after* that value, never inside it. The project is closed again after 1.4.3.
+
+**The problem.** The old loop replaced a placeholder and then searched the whole text again from the start, so it also searched the value it had just put in. A value like `12345678{secret:TOK}` replaced itself forever (100% CPU); a value naming another secret pulled that one in; a value with an unknown name failed.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| One pass, left to right, building a new string | Taken | Each placeholder of the template is replaced exactly once; values are never read as templates |
+| Keep the old loop and refuse values that hold `{secret:` at load time | Discarded | Refuses a value someone may really need, and leaves the loop in place for any other way in |
+| Keep the old loop with a limit on rounds | Discarded | Stops the hang but still expands values and gives a wrong header |
+| Leave it as known (D-194) | Replaced | Prince's choice on 2026-12-03: "it wouldn't hurt fixing it, right?", then "go ahead" |
+
+**What this means for the code.** `src/secrets.rs`, `expand`: the template is consumed through a `rest` slice; text before a placeholder and the value are pushed to the output, and the search continues in what follows the `}`. Errors (`unclosed {secret:`, `unknown secret NAME`) are the same as before. Nothing changes for a value without `{secret:`.
+
+**Evidence.** The new unit test `a_value_that_holds_a_placeholder_is_put_in_once` passes. The same test built against the old `expand` did not return: stopped by `timeout 10`, exit 124. Full suite and clippy: see D-205.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |
@@ -5267,6 +5293,7 @@ Bugs, failed experiments and surprises, newest last. Each one: date, what was ex
 | 2026-12-02 | B-019 came from two correct decisions meeting: D-050 accepted `diff`'s complaints by *counting* them, and D-099 (two days later) stopped counting the links in scratch folders. Neither entry mentions the other | A check that counts is fragile against any later filter. When a later change filters a list, look for every place that relies on its length |
 | 2026-12-02 | The first fix for B-020 only deferred the mode of folders whose mode changed. Its own test failed: a folder that is `0555` before and after, unlocked and locked again by the command, has no change of its own, only changes inside it (D-196) | Write the test from what the sandbox lets a command do, not from what the code's list of changes contains |
 | 2026-12-02 | The new test for B-024 hung: `let first = &seen.lock().unwrap()[0];` keeps the mutex guard alive as long as `first` (Rust extends a temporary's life when a reference to it is kept), so the mock server, which takes the same lock for each request, waited forever on the test's next run | Take what is needed out of a lock (`.clone()`) instead of keeping a reference into it; a test that waits on a server it also locks can deadlock |
+| 2026-12-03 | B-026's fix was checked by building the new test against the old `expand`: it never returned, and `timeout 10` stopped it with exit 124 (D-204) | A test for a hang needs an outside limit to fail at all; without it, a broken build waits forever instead of going red |
 
 ## Glossary
 

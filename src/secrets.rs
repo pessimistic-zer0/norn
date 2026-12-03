@@ -78,13 +78,20 @@ impl Secrets {
 
     /// `template` with each `{secret:NAME}` replaced by the value.
     pub fn expand(&self, template: &str) -> Result<String> {
-        let mut out = template.to_string();
-        while let Some(at) = out.find("{secret:") {
-            let end = out[at..].find('}').map(|e| at + e).context("unclosed {secret:")?;
-            let name = &out[at + "{secret:".len()..end];
-            let value = self.values.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).with_context(|| format!("unknown secret {name}"))?;
-            out.replace_range(at..=end, &value);
+        // One pass over the template, left to right: a value put in is never
+        // searched again, so a value that holds `{secret:` is sent as it is
+        // instead of being expanded again, or forever (B-026, D-204).
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        while let Some(at) = rest.find("{secret:") {
+            let end = rest[at..].find('}').map(|e| at + e).context("unclosed {secret:")?;
+            let name = &rest[at + "{secret:".len()..end];
+            let value = self.values.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()).with_context(|| format!("unknown secret {name}"))?;
+            out.push_str(&rest[..at]);
+            out.push_str(value);
+            rest = &rest[end + 1..];
         }
+        out.push_str(rest);
         Ok(out)
     }
 
@@ -149,6 +156,16 @@ mod tests {
         assert_eq!(v, serde_json::json!({"body": "Authorization: Bearer [secret:TOKEN]", "n": 1, "list": ["[secret:TOKEN]"]}));
         assert_eq!(s.found_in(b"xx tok-1234567890 yy"), vec!["TOKEN"]);
         assert!(format!("{s:?}").contains("TOKEN") && !format!("{s:?}").contains("tok-"), "Debug shows names only");
+    }
+
+    #[test]
+    fn a_value_that_holds_a_placeholder_is_put_in_once() {
+        // B-026: before the fix the first case never returned.
+        let s = Secrets::for_test(&[("TOK", "12345678{secret:TOK}"), ("OTHER", "other-value-1"), ("NAMES", "x{secret:OTHER}y")]);
+        assert_eq!(s.expand("Bearer {secret:TOK}").unwrap(), "Bearer 12345678{secret:TOK}");
+        assert_eq!(s.expand("{secret:NAMES}").unwrap(), "x{secret:OTHER}y");
+        assert_eq!(s.expand("a{secret:TOK}b{secret:OTHER}c").unwrap(), "a12345678{secret:TOK}bother-value-1c");
+        assert!(s.expand("a{secret:TOK").is_err());
     }
 
     #[test]
