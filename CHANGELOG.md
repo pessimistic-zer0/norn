@@ -2,6 +2,14 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.4.3 (2026-12-03)
+
+A bug-fix release: the one audit finding 1.4.2 left as known is fixed (D-204). Nothing new is added; every execution folder of 1.x reads as before.
+
+### Fixed
+
+- **B-026**: a secret whose value contains `{secret:` made the header expansion of `ext.call` loop forever, pull in another secret, or fail with `unknown secret`. Each placeholder in a header is now replaced once, and a value is sent as it is (D-204).
+
 ## 1.4.2 (2026-12-02)
 
 Tagged `v1.4.2` on the commit CI run 46823516634 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-203). A bug-fix release after an outside audit of the code (`audit/2026-12-01/`; D-194). Nothing new is added; every execution folder of 1.x reads as before.
@@ -22,7 +30,7 @@ Tagged `v1.4.2` on the commit CI run 46823516634 passed on Ubuntu 24.04, Ubuntu 
 
 ### Known, not fixed
 
-- B-026: a secret whose value contains `{secret:` makes header expansion loop. Only the policy's author sets secret values (D-194).
+- B-026: a secret whose value contains `{secret:` makes header expansion loop. Only the policy's author sets secret values (D-194). Fixed in 1.4.3.
 
 ## 1.4.1 (2026-11-29)
 
