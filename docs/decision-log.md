@@ -5181,6 +5181,28 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-206 — CI run 47132243932 on `6e09d48` is green; 1.4.3 is tagged `v1.4.3` there
+- **Date:** 2026-12-03
+- **Status:** Taken (carries out D-205)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The tag goes on `6e09d48`, not on the version commit `57a473e`: after `57a473e` was pushed, the CI run of the commit before it showed a flaky test (Findings, 2026-12-03), fixed in `6e09d48`. That commit passed all four CI jobs, so it is tagged `v1.4.3` (D-113). The project is closed again (D-193, D-204).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Tag `v1.4.3` on `6e09d48` | Taken | 1.4.3 plus the test fix, verified |
+| Tag `57a473e` (its run 47129294321 is also green) | Discarded | It still has the flaky test; the tag should mark the commit to build from |
+
+**What this means for the code.** None.
+
+**Evidence.** `gh run view 47132243932`: head `6e09d48`, conclusion success; jobs `fhs`, `fhs-apparmor`, `debian`, `release` all success. Log: `passed 323 failed 0`; main cells `4800 runs, 4791 killed, 0 invariant violations, 0 duplicated effects`; MCP `4800 runs, 4765 killed, 0 …, 0 …`; network `4800 runs, 4795 killed, 0 …, 0 …`; external `1600 runs, 0 …, 0 …`; `fs.edit` and `fs.delete` cells 1600 runs each, 0 violations; archive `norn-1.4.3-x86_64-linux.tar.gz (4.0M)`. Run 47129294321 on `57a473e`: success.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

@@ -4,7 +4,7 @@ What changed for someone who uses Norn, newest first. The reasons are in `docs/d
 
 ## 1.4.3 (2026-12-03)
 
-A bug-fix release: the one audit finding 1.4.2 left as known is fixed (D-204). Nothing new is added; every execution folder of 1.x reads as before.
+Tagged `v1.4.3` on the commit CI run 47132243932 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-206). A bug-fix release: the one audit finding 1.4.2 left as known is fixed (D-204). Nothing new is added; every execution folder of 1.x reads as before.
 
 ### Fixed
 
