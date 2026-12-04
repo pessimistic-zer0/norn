@@ -368,6 +368,29 @@ fn exec_sees_no_host_secrets_in_environment_or_proc() {
     assert_nowhere(&t, &id, "SECRET-CANARY-42");
 }
 
+/// B-030: the runtime holds the event log, the lock, a handle on the
+/// workspace and more; none of them may be open in the command. Only its
+/// standard input, output and error are, plus the handle Python opens to
+/// list the folder.
+#[test]
+fn exec_inherits_no_file_descriptor_of_the_runtime() {
+    let t = env("sec-fds");
+    let repo = make_repo(&t);
+    let code = "d = '/proc/self/fd'\n\
+                for fd in sorted(os.listdir(d), key=int):\n    \
+                    try:\n        print('FD', fd, os.readlink(f'{d}/{fd}'))\n    \
+                    except OSError:\n        pass";
+    let (_, out) = attack(&t, &repo, code);
+    let stdout = out["stdout"].as_str().unwrap();
+    let fds: Vec<&str> = stdout.lines().filter(|l| l.starts_with("FD ")).collect();
+    assert!(fds.len() >= 3, "{stdout}");
+    for line in &fds {
+        let mut words = line.splitn(3, ' ').skip(1);
+        let (n, target) = (words.next().unwrap().parse::<u32>().unwrap(), words.next().unwrap_or(""));
+        assert!(n <= 2 || target.starts_with("/proc/"), "a descriptor reached the command: {line}\n{stdout}");
+    }
+}
+
 // ===========================================================================
 // 3. Writing outside the write globs from code (D-009)
 // ===========================================================================

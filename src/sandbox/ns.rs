@@ -304,7 +304,12 @@ fn init(spec: &SandboxSpec, status: &mut fs::File, net: Option<OwnedFd>) -> Resu
     match unsafe { fork() }.context("fork of the command")? {
         ForkResult::Child => {
             // Process G. Close every inherited fd above the status pipe, so
-            // nothing the runtime had open leaks in. SAFETY: close_range only
+            // nothing the runtime had open leaks in. A second layer: Rust,
+            // SQLite and this file open every descriptor close-on-exec, so
+            // the result is not checked; a failure would leak nothing, and
+            // refusing to run would turn a harmless failure into a broken
+            // call (D-211; `exec_inherits_no_file_descriptor_of_the_runtime`
+            // passes with this line removed). SAFETY: close_range only
             // closes descriptors; fds 0-3 stay.
             unsafe { libc::syscall(libc::SYS_close_range, (STATUS_FD + 1) as libc::c_uint, libc::c_uint::MAX, 0) };
             let err = execve(&prog, &argv, &env).unwrap_err();

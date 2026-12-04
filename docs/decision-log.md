@@ -5205,7 +5205,7 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ### D-207 — Reopened for 1.4.4: four bugs found by a close reading of the code
 - **Date:** 2026-12-04
-- **Status:** Taken (reopens the project once more, for this release only)
+- **Status:** Taken (reopens the project once more, for this release only); partly replaced by D-211 (B-030 is not a bug)
 - **Area:** scope
 - **ADR:** none
 
@@ -5302,6 +5302,31 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 **Evidence.** `agent::llm::tests::results_are_rendered_for_the_model` now checks the exact text for a hint with and without a final full stop. Before the change it failed with `…no rule can allow it.. Nothing was done.`; it passes now.
 
 **Concepts to learn.** None new.
+
+---
+
+### D-211 — The unchecked `close_range` is not a bug; a test for inherited descriptors is added
+- **Date:** 2026-12-04
+- **Status:** Taken (partly replaces D-207: of its "four bugs", B-030 is not one)
+- **Area:** sandbox
+- **ADR:** none
+
+**In plain words.** D-207 counted a fourth bug: in the sandbox, the call that closes every file descriptor the command could inherit (`close_range`) has its result ignored, so a failure would go unnoticed. Testing it showed this does not matter. Every descriptor the runtime opens is already marked close-on-exec, so the kernel closes it at `execve` anyway; `close_range` is a second layer. With the line removed, the new test still finds no descriptor of the runtime in the command. Making a failure stop the command would turn a harmless event into a failed call, so the result stays unchecked, and the comment now says why. The test stays: nothing checked this property before. No `B-` number is given.
+
+**The problem.** The claim "nothing the runtime had open leaks in" had no test, and the unchecked call looked like the only thing behind it.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Keep the call unchecked, explain why in the comment, add a security test for the property | Taken | The property is tested; the code says what it rests on |
+| Check the result and refuse to run the command on failure | Discarded | Close-on-exec already covers it; refusing would only add a way to fail |
+| Count it as bug B-030 | Discarded | No wrong behaviour can follow from it |
+
+**What this means for the code.** `src/sandbox/ns.rs`: the comment above `close_range`. New test `exec_inherits_no_file_descriptor_of_the_runtime` in `tests/security/main.rs`: the command lists `/proc/self/fd`, and only 0, 1, 2 and the handle Python opens on `/proc` may be there. The security suite has 38 tests; `make test` runs it twice.
+
+**Evidence.** The new test passes. With the `close_range` line removed (then put back; `git diff` empty), it passes too: no descriptor of the runtime reached the command.
+
+**Concepts to learn.** Close-on-exec (`O_CLOEXEC`).
 
 ---
 
@@ -5453,6 +5478,7 @@ Plain meanings for terms used above. Add to it as new terms appear.
 | Bind mount | Making a folder appear at a second place in the file tree |
 | Capabilities | Root's power split into pieces that can be dropped one by one |
 | `cgroup.kill` | A file in a cgroup; writing `1` kills every process in the group at once |
+| Close-on-exec (`O_CLOEXEC`) | A mark on a file descriptor: the kernel closes it when the process runs a new program with `execve`, so the program never gets it |
 | cgroup v2 | Kernel feature that limits memory, CPU and process count for a group of processes |
 | Checkpoint | A saved copy of the workspace at a known moment |
 | Dual licensing | Offering the same code under two licenses; the person using it picks one |
