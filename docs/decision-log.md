@@ -5203,6 +5203,59 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-207 — Reopened for 1.4.4: four bugs found by a close reading of the code
+- **Date:** 2026-12-04
+- **Status:** Taken (reopens the project once more, for this release only)
+- **Area:** scope
+- **ADR:** none
+
+**In plain words.** After 1.4.3, the whole repository was read line by line to write a study guide (kept outside the repository, at Prince's wish). The reading found four bugs that no suite and no audit had found: a secret can still leave part of itself in the log (B-027, what was left of B-023), a patch can carry host paths and miss a change (B-028, the part of audit finding F-009 that D-194 did not see), a refusal reads "…allow it.. Nothing was done." (B-029), and a failed close of inherited file descriptors goes unnoticed (B-030). Prince asked to fix them: "fix the new founded bugs and then report me back". Nothing else is added. After 1.4.4 the project is closed again (D-193).
+
+**The problem.** B-027 breaks the v3 promise that a secret never reaches the log. B-028 puts a path from the host into `result.patch` and gives no note about a change the patch cannot carry, against D-090 ("a patch lists what it cannot carry"). B-029 and B-030 are small, but they are faults in what norn says and in a defence it claims.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Fix B-027 to B-030 as release 1.4.4 | Taken | Prince's request; each fix is small and has a test where one is possible |
+| Fsync the folder after every rename (no folder is ever fsynced) | Discarded | Not a bug: norn makes no power-loss claim (D-022), and every rename's file is fsynced first, so a crash never leaves wrong content under a real name. A folder fsync only matters for a power cut, which no test can check here |
+| Roll back the workspace when the sandbox reports an error after a command ran (a failed wait or cgroup removal, `run_exec`) | Not done | Only reachable through system-call failures that no test can bring about; a change without a test that fails first is not taken (CLAUDE.md, "Claims and tests"). Written down as a known gap |
+| Correct stale comments and documents found by the same reading (tool counts, "about 45" system calls, the README's test count) | Not in this release | Not bugs; the guide lists them. Changing many documents would blur a bug-fix release |
+| A milestone document for 1.4.4 | Discarded | A bug-fix release, like 1.4.1 to 1.4.3 |
+
+**What this means for the code.** See D-208 to D-211; version D-212.
+
+**Evidence.** Each bug was checked against the code at `6b7bd06` before it was fixed, and each fix has the test named in its entry. B-027 was first shown on a stand-alone copy of `read_body` and `redact` (a 40-byte secret, three whole copies, `max_body` 120: 39 of its 40 bytes were kept); the new unit tests fail on the old code. B-028: GNU diff 3.12 printed `File cp/y is a regular file while file work/y is a directory` for a file that became a folder, and `patch_text` kept that line as it was.
+
+**Concepts to learn.** None new.
+
+---
+
+### D-208 — A secret cut by the end of a read is dropped before redacting (B-027)
+- **Date:** 2026-12-04
+- **Status:** Taken
+- **Area:** secrets
+- **ADR:** none
+
+**In plain words.** D-198 made `read_body` read a little more than it keeps, so that a secret across the cut is redacted whole. But redaction makes the text shorter: each whole copy of a 40-byte secret becomes the 14 characters `[secret:TOKEN]`. When a service echoes a secret several times, the cut lands after the end of what was read, and if the read stopped in the middle of a copy, that copy's first part stays. The same happens when the connection breaks in the middle of a secret. Now, when the answer did not end cleanly, any first part of a secret at the end of what was read is dropped before redacting.
+
+**The problem.** The margin of D-198 assumed that the cut after redaction falls where it would have fallen before. It does not, because redaction changes lengths.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Read one byte past the window to tell "ended" from "cut"; when cut (or broken), drop the end of the bytes while it is the first part of a secret, then redact, then cut to `max_body` | Taken | Removes exactly the bytes that can be part of a secret; an answer that ended cleanly is untouched |
+| Always drop `longest` bytes at the end when cut | Discarded | Drops text that is not a secret on every long answer |
+| Keep reading until no partial secret can remain | Discarded | A hostile service decides how long that is; the limit exists to bound the read |
+| Redact after cutting, with a larger margin | Discarded | Any fixed margin fails with enough copies before the cut |
+
+**What this means for the code.** `src/tools/ext.rs` `read_body`: reads `window + 1` bytes, notes whether the answer ended within the window without an error, and calls the new `Secrets::drop_partial_at_end` when it did not. `src/secrets.rs` `drop_partial_at_end`: repeats while the end of the bytes is a proper prefix of a value, since what is left can end with the start of another secret. A whole value at the very end that is also the start of a longer one is dropped as well (the safe side).
+
+**Evidence.** New unit tests `a_secret_cut_by_the_read_window_leaves_no_part_behind` (every `max_body` across an answer with three whole copies and a fourth) and `a_secret_cut_by_a_broken_connection_leaves_no_part_behind`. Both failed on the old code (`max 18: [secret:TOKEN]tok-`; `"answer: tok-12345"`) and pass now. The B-023 test still passes.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

@@ -117,6 +117,23 @@ impl Secrets {
         out
     }
 
+    /// Drop the end of `bytes` while it is the first part of a secret's
+    /// value (B-027), for text that was cut off and may stop in the middle
+    /// of one. Again after each drop: what is left can end with the first
+    /// part of another secret. A whole value at the very end that is also
+    /// the start of a longer one is dropped too; dropping a few bytes too
+    /// many is the safe side.
+    pub fn drop_partial_at_end(&self, bytes: &mut Vec<u8>) {
+        while let Some(n) = self
+            .values
+            .iter()
+            .flat_map(|(_, v)| (1..v.len()).filter(|&n| bytes.ends_with(&v.as_bytes()[..n])))
+            .max()
+        {
+            bytes.truncate(bytes.len() - n);
+        }
+    }
+
     /// Every string in a JSON value, redacted.
     pub fn redact_json(&self, v: &mut Value) {
         if self.values.is_empty() {

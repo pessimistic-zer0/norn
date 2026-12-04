@@ -127,12 +127,25 @@ pub fn send(target: &Target, key: &str, payload: &str, timeout: Duration, max_bo
 /// knows whole values. So the read goes on for the longest secret's length
 /// (and 3 bytes, for a character cut in half) past `max_body`; whatever lies
 /// in that margin is redacted whole and then cut away.
+///
+/// That is not enough when the read itself stops early (B-027): at the end
+/// of the window, or where the connection broke, the last bytes can be the
+/// first part of a secret, and whole copies before it shrink when they are
+/// redacted, which pulls that part inside `max_body`. So when the answer did
+/// not end cleanly, any first part of a secret at the end of what was read
+/// is dropped before redacting.
 pub fn read_body(r: &mut impl std::io::Read, max_body: usize, secrets: &crate::secrets::Secrets) -> String {
     use std::io::Read;
-    let margin = secrets.longest() + 3;
+    let window = max_body + secrets.longest() + 3;
     let mut bytes = Vec::new();
     // `read_to_end` keeps what it read before an error (std's contract).
-    let _ = r.take((max_body + margin) as u64).read_to_end(&mut bytes);
+    // One byte past the window tells "the answer ended here" from "cut here".
+    let read = r.take(window as u64 + 1).read_to_end(&mut bytes);
+    let ended = read.is_ok() && bytes.len() <= window;
+    bytes.truncate(window);
+    if !ended {
+        secrets.drop_partial_at_end(&mut bytes);
+    }
     let mut body = secrets.redact(&String::from_utf8_lossy(&bytes));
     if body.len() > max_body {
         let mut cut = max_body;
@@ -177,6 +190,44 @@ mod tests {
             assert!(!body.contains("tok-"), "max {max}: {body}");
         }
         assert_eq!(read_body(&mut text.as_bytes(), 1000, &s), "0123456789[secret:TOKEN] and more");
+    }
+
+    /// B-027: whole copies before the cut shrink when they are redacted, so
+    /// the cut moves past the end of what was read. A copy that the read
+    /// window cut in half must not survive there.
+    #[test]
+    fn a_secret_cut_by_the_read_window_leaves_no_part_behind() {
+        let token = "tok-0123456789abcdefghijklmnopqrstuvwxyz";
+        let s = Secrets::for_test(&[("TOKEN", token)]);
+        let text = format!("{token}{token}{token}xxxx{token} end");
+        for max in 0..text.len() + 2 {
+            let body = read_body(&mut text.as_bytes(), max, &s);
+            assert!(body.len() <= max);
+            assert!(!body.contains("tok-"), "max {max}: {body}");
+        }
+    }
+
+    /// B-027: a connection that breaks in the middle of a secret leaves
+    /// its first part at the end of what came; that part goes too.
+    #[test]
+    fn a_secret_cut_by_a_broken_connection_leaves_no_part_behind() {
+        struct Broken<'a>(&'a [u8]);
+        impl std::io::Read for Broken<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0.is_empty() {
+                    return Err(std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset"));
+                }
+                let n = buf.len().min(self.0.len());
+                buf[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+        let s = Secrets::for_test(&[("TOKEN", "tok-1234567890")]);
+        let body = read_body(&mut Broken(b"answer: tok-12345"), 1000, &s);
+        assert_eq!(body, "answer: ");
+        // A whole answer that merely ends like a secret begins is kept.
+        assert_eq!(read_body(&mut "the end: t".as_bytes(), 1000, &s), "the end: t");
     }
 
     #[test]

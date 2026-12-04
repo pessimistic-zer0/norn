@@ -212,3 +212,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Cause:** `Secrets::expand` searches from the start again after each replacement, so it searches the value it just put in.
 - **Left at first (D-194):** only the person who writes the policy and sets the secrets controls their values; no agent or service can reach this.
 - **Fix (1.4.3, D-204):** `expand` now goes through the template once, left to right, and never searches a value it has put in. A value that holds `{secret:` is sent as it is. Test: `secrets::tests::a_value_that_holds_a_placeholder_is_put_in_once`, which hangs on the old code (stopped by a 10 s timeout, exit 124) and passes on the new.
+
+## B-027 — a secret a service echoed several times could still leave its first part in the log
+- **Found:** 2026-12-04, by a close reading of the code for a study guide; shown on a copy of `read_body` and `redact` (a 40-byte secret echoed three times and cut in a fourth copy: 39 of its 40 bytes kept).
+- **Symptom:** after the B-023 fix, an answer that echoes a secret several times, or a connection that breaks in the middle of one, could still leave a secret's first part in `ext.call`'s result, and so in the log and in what the agent sees.
+- **Cause:** the fix read the longest secret's length past `max_body`, redacted, then cut. Redaction makes each whole copy shorter, so the cut moved past the end of what was read, and a copy that the read window (or a broken connection) had cut in half stayed. `redact` only knows whole values.
+- **Reproduced:** `ext::tests::a_secret_cut_by_the_read_window_leaves_no_part_behind`, `ext::tests::a_secret_cut_by_a_broken_connection_leaves_no_part_behind`.
+- **Fix:** when the answer did not end cleanly within the window, the first part of any secret at the end of what was read is dropped before redacting (D-208).
+- **Lesson:** a fix that reasons about lengths has to ask whether the step before the cut changes lengths.
