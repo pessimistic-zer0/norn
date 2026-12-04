@@ -228,3 +228,10 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `checkpoint::tests::a_path_that_changed_kind_is_listed_without_host_paths`.
 - **Fix:** the line is dropped, and each change of kind is a `# norn:` note among what the patch leaves out, from the two trees, without scratch paths (D-209).
 - **Lesson:** a tool's output has more line kinds than the ones a program happens to have seen; read its documentation, or its source, for all of them.
+
+## B-029 — a refusal read "…no rule can allow it.. Nothing was done."
+- **Found:** 2026-12-04, by a close reading of the code for a study guide, and seen in a real `norn mcp` session.
+- **Symptom:** a model refused on a denied path, a read-only folder, or under a policy without commands was told the refusal with two full stops.
+- **Cause:** the hint of D-146 can be a sentence that ends with a full stop, and `render_result` always added another.
+- **Reproduced:** `agent::llm::tests::results_are_rendered_for_the_model`.
+- **Fix:** the full stop is added only when the text does not end with one (D-210).

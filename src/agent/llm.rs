@@ -663,7 +663,8 @@ pub(crate) fn parse_call(name: &str, args: &str) -> Result<ToolCall> {
 /// A tool result as the text the model sees.
 pub(crate) fn render_result(r: &ToolResult) -> String {
     let text = match (&r.outcome, &r.output) {
-        (ToolOutcome::Denied { rule }, _) => format!("DENIED by policy: {rule}. Nothing was done."),
+        // Some hints end with a full stop already (B-029).
+        (ToolOutcome::Denied { rule }, _) => format!("DENIED by policy: {rule}{} Nothing was done.", if rule.ends_with('.') { "" } else { "." }),
         // The shape E4 found a model handles well: say nothing was done, how
         // the person approves, and that the same call names the same
         // approval (D-159).
@@ -767,6 +768,11 @@ mod tests {
     fn results_are_rendered_for_the_model() {
         let r = ToolResult { call_id: 1, outcome: ToolOutcome::Denied { rule: "filesystem.deny[0] \".env\"".into() }, output: None };
         assert!(render_result(&r).starts_with("DENIED by policy"));
+        // B-029: a refusal whose hint ends with a full stop gets no second one.
+        let r = ToolResult { call_id: 1, outcome: ToolOutcome::Denied { rule: "filesystem.deny[0] \".env\". This path is denied on purpose; no rule can allow it.".into() }, output: None };
+        assert_eq!(render_result(&r), "DENIED by policy: filesystem.deny[0] \".env\". This path is denied on purpose; no rule can allow it. Nothing was done.");
+        let r = ToolResult { call_id: 1, outcome: ToolOutcome::Denied { rule: "no matching rule".into() }, output: None };
+        assert_eq!(render_result(&r), "DENIED by policy: no matching rule. Nothing was done.");
         let r = ToolResult { call_id: 1, outcome: ToolOutcome::NotApplied { reason: "rolled back".into() }, output: None };
         assert!(render_result(&r).contains("call the tool again"));
         let r = ToolResult { call_id: 1, outcome: ToolOutcome::Waiting { execution: "e1".into(), approval: "a0123456789".into(), rule: "approvals.require[0] \"fs.delete\"".into() }, output: None };

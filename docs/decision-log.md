@@ -5281,6 +5281,30 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-210 — A refusal is not given a second full stop (B-029)
+- **Date:** 2026-12-04
+- **Status:** Taken
+- **Area:** policy
+- **ADR:** none
+
+**In plain words.** Since D-146 a refusal tells the agent what the policy allows. Some of those hints are whole sentences that end with a full stop ("This path is denied on purpose; no rule can allow it."), and the text for the model then added ". Nothing was done.", so the model read "…allow it.. Nothing was done." Now the full stop is added only when the text does not already end with one.
+
+**The problem.** Three pieces of code each add punctuation: the gateway joins rule and hint with ". " (`src/gateway.rs`), three hints in `Policy::allowed_hint` end with ".", and `render_result` appends ". Nothing was done.". It reached every model, through `norn run` and through `norn mcp`.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| `render_result` adds the full stop only if the text does not end with one | Taken | One place, which sees the whole text |
+| Remove the full stops from the hints | Discarded | The other hints are not sentences; the rule must not depend on how each hint is written |
+
+**What this means for the code.** `src/agent/llm.rs` `render_result`, the `Denied` arm. The log is unchanged (it keeps the bare rule, D-146).
+
+**Evidence.** `agent::llm::tests::results_are_rendered_for_the_model` now checks the exact text for a hint with and without a final full stop. Before the change it failed with `…no rule can allow it.. Nothing was done.`; it passes now.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |
