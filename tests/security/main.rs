@@ -368,7 +368,7 @@ fn exec_sees_no_host_secrets_in_environment_or_proc() {
     assert_nowhere(&t, &id, "SECRET-CANARY-42");
 }
 
-/// B-030: the runtime holds the event log, the lock, a handle on the
+/// D-211: the runtime holds the event log, the lock, a handle on the
 /// workspace and more; none of them may be open in the command. Only its
 /// standard input, output and error are, plus the handle Python opens to
 /// list the folder.
