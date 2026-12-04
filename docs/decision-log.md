@@ -5256,6 +5256,31 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-209 — A path that changed kind is a note in the patch, never diff's line with host paths (B-028)
+- **Date:** 2026-12-04
+- **Status:** Taken (fixes the part of audit finding F-009 that D-194 left as "not fixed")
+- **Area:** durability
+- **ADR:** none
+
+**In plain words.** When a run turns a file into a folder (or a folder into a file, or a symlink into a file), GNU `diff` cannot show it as a change. It prints one line, `File <host path> is a regular file while file <host path> is a directory`, and `result.patch` kept that line as it was: with the full paths of the checkpoint and of the workspace on this machine, even for a scratch path, and without the note at the top that lists what the patch cannot carry. Now that line is dropped, and the change is listed among those notes, from the two trees, with the run's own paths: `# norn: src/y changed from a file to a folder, which this patch cannot do`. `norn apply` refuses such a change as before.
+
+**The problem.** D-194 left F-009 because it was not reproduced, judging that "at worst one line of the patch is wrong". It is reproducible with GNU diff 3.12. The line also puts host paths (and so, usually, the user's name) into a file meant to be read and shared, and the change is missing from the patch's list of what it cannot carry (D-090), so a reader may not notice it.
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Drop diff's `File … while file …` lines; add a note per path whose kind differs between the base checkpoint and the workspace, skipping scratch paths; count them in `LeftOut::kinds` | Taken | The notes come from the trees norn already scanned, so nothing is parsed out of a line whose paths could hold any text |
+| Rewrite the host paths in the line to `a/` and `b/` | Discarded | Still not a change a patch can apply, still not in the list of what is left out, and a scratch path would still show |
+| Parse the path out of diff's line | Discarded | A file name may itself contain ` is a ` or ` while file `; the trees give the answer without parsing |
+
+**What this means for the code.** `src/checkpoint.rs` `patch_text`: lines starting `File ` and containing ` while file ` are skipped (a line inside a section never starts with `File `); in the loop over the workspace's entries, a path present in both trees with a different kind gives a note; new `kind_name`; `LeftOut` gains `kinds`, and `describe` says `N kind change(s)` in the run's "NOT in the patch" line.
+
+**Evidence.** New unit test `checkpoint::tests::a_path_that_changed_kind_is_listed_without_host_paths` (file → folder, folder → file, symlink → file, and one in a scratch folder). On the old code it failed with four `File /tmp/…/checkpoints/cp-0000/… while file /tmp/…/work/…` lines in the patch, the scratch path among them; it passes now.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

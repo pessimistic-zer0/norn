@@ -220,3 +220,11 @@ are in the Findings table of `decision-log.md`, not here.)
 - **Reproduced:** `ext::tests::a_secret_cut_by_the_read_window_leaves_no_part_behind`, `ext::tests::a_secret_cut_by_a_broken_connection_leaves_no_part_behind`.
 - **Fix:** when the answer did not end cleanly within the window, the first part of any secret at the end of what was read is dropped before redacting (D-208).
 - **Lesson:** a fix that reasons about lengths has to ask whether the step before the cut changes lengths.
+
+## B-028 — a file that became a folder put host paths into the patch, and no note
+- **Found:** 2026-12-04, by a close reading of the code for a study guide; it is the audit's F-009, which D-194 left because the audit had not reproduced it. GNU diff 3.12 reproduces it.
+- **Symptom:** when a run turned a file into a folder (or a folder into a file, or a symlink into a file), `result.patch` held a line like `File /home/me/.local/share/norn/executions/<id>/checkpoints/cp-0000/src/y is a regular file while file /home/me/…/work/src/y is a directory`: host paths, also for scratch paths, and the change was missing from the patch's list of what it cannot carry.
+- **Cause:** `patch_text` rewrote host paths only on `diff`, `---`, `+++`, `Binary files` and `Symbolic links` lines, and filtered scratch paths only on section headers. It did not know diff's one-line message for a change of kind.
+- **Reproduced:** `checkpoint::tests::a_path_that_changed_kind_is_listed_without_host_paths`.
+- **Fix:** the line is dropped, and each change of kind is a `# norn:` note among what the patch leaves out, from the two trees, without scratch paths (D-209).
+- **Lesson:** a tool's output has more line kinds than the ones a program happens to have seen; read its documentation, or its source, for all of them.

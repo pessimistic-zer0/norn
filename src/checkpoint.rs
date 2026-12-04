@@ -594,6 +594,14 @@ pub fn patch_text(base: &Path, work: &Path, scratch: impl Fn(&str) -> bool) -> R
     let mut dropping = false;
     let mut kept_any = false;
     for line in text.split_inclusive('\n') {
+        // "File <host path> is a regular file while file <host path> is a
+        // directory": a path that changed kind. A patch cannot carry it, and
+        // the line names the host's paths; it is listed below instead, from
+        // the two trees (B-028). Lines of a section always start with a
+        // space, `+`, `-`, `@` or `\`, so this is never one of them.
+        if line.starts_with("File ") && line.contains(" while file ") {
+            continue;
+        }
         let is_header = line.starts_with("diff ") || line.starts_with("Binary files ");
         if is_header || line.starts_with("--- ") || line.starts_with("+++ ") || line.starts_with("Symbolic links ") {
             let line = line.replace(&base_s, "a/").replace(&work_s, "b/");
@@ -636,6 +644,10 @@ pub fn patch_text(base: &Path, work: &Path, scratch: impl Fn(&str) -> bool) -> R
             continue;
         }
         match (&e.kind, a.get(rel)) {
+            (now, Some(old)) if std::mem::discriminant(now) != std::mem::discriminant(&old.kind) => {
+                left_out.kinds += 1;
+                extra.push(format!("# norn: {rel} changed from a {} to a {}, which this patch cannot do\n", kind_name(&old.kind), kind_name(now)));
+            }
             (Kind::File, Some(old)) if old.kind == Kind::File && old.mode != e.mode => {
                 left_out.modes += 1;
                 extra.push(format!("# norn: mode changed, which this patch cannot do: {rel} ({:o} -> {:o})\n", old.mode, e.mode));
@@ -673,6 +685,16 @@ pub fn patch_text(base: &Path, work: &Path, scratch: impl Fn(&str) -> bool) -> R
     Ok((patched, PatchReport { changed, left_out }))
 }
 
+/// The word for a kind of entry, in a patch's notes.
+fn kind_name(k: &Kind) -> &'static str {
+    match k {
+        Kind::File => "file",
+        Kind::Dir => "folder",
+        Kind::Symlink(_) => "symlink",
+        Kind::Other => "special file",
+    }
+}
+
 /// What `write_patch` found.
 #[derive(Debug, Default)]
 pub struct PatchReport {
@@ -690,6 +712,9 @@ pub struct LeftOut {
     pub empty_files: usize,
     pub empty_dirs: usize,
     pub symlinks: usize,
+    /// Paths that changed kind: a file became a folder, a folder a file,
+    /// a symlink a file, and so on (B-028).
+    pub kinds: usize,
 }
 
 impl LeftOut {
@@ -699,7 +724,7 @@ impl LeftOut {
 
     /// For example `2 binary files, 1 file mode`.
     pub fn describe(&self) -> String {
-        [(self.binary, "binary file"), (self.modes, "file mode"), (self.empty_files, "empty file"), (self.empty_dirs, "empty folder"), (self.symlinks, "symlink")]
+        [(self.binary, "binary file"), (self.modes, "file mode"), (self.empty_files, "empty file"), (self.empty_dirs, "empty folder"), (self.symlinks, "symlink"), (self.kinds, "kind change")]
             .iter()
             .filter(|(n, _)| *n > 0)
             .map(|(n, what)| format!("{n} {what}{}", if *n == 1 { "" } else { "s" }))
@@ -981,6 +1006,43 @@ mod tests {
         assert!(!same_contents(&a, &write("short", &big[..big.len() - 1])).unwrap());
         assert!(same_contents(&write("e1", b""), &write("e2", b"")).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// B-028: a path that changed kind (a file became a folder, and so on).
+    /// GNU diff prints "File <host path> is a … while file <host path> is
+    /// a …" for it, which a patch cannot carry. The patch names the change
+    /// with the run's own paths and never shows the host's.
+    #[test]
+    fn a_path_that_changed_kind_is_listed_without_host_paths() {
+        let root = std::env::temp_dir().join(format!("norn-kind-{}", std::process::id()));
+        let _ = remove_tree(&root);
+        let (base, work) = (root.join("checkpoints/cp-0000"), root.join("work"));
+        for t in [&base, &work] {
+            std::fs::create_dir_all(t.join("src")).unwrap();
+            std::fs::create_dir_all(t.join("cache")).unwrap();
+        }
+        std::fs::write(base.join("src/y"), "was a file\n").unwrap();
+        std::fs::create_dir(work.join("src/y")).unwrap();
+        std::fs::write(work.join("src/y/z"), "now a folder\n").unwrap();
+        std::fs::create_dir(base.join("src/x")).unwrap();
+        std::fs::write(base.join("src/x/q"), "was a folder\n").unwrap();
+        std::fs::write(work.join("src/x"), "now a file\n").unwrap();
+        std::os::unix::fs::symlink("y", base.join("src/l")).unwrap();
+        std::fs::write(work.join("src/l"), "now a file\n").unwrap();
+        std::fs::write(base.join("cache/c"), "x\n").unwrap();
+        std::fs::create_dir(work.join("cache/c")).unwrap();
+
+        let (text, report) = patch_text(&base, &work, |rel| rel.starts_with("cache/")).unwrap();
+        let host = root.display().to_string();
+        assert!(!text.contains(&host), "host path in the patch:\n{text}");
+        assert!(!text.lines().any(|l| l.starts_with("File ")), "{text}");
+        assert!(text.contains("# norn: src/y changed from a file to a folder"), "{text}");
+        assert!(text.contains("# norn: src/x changed from a folder to a file"), "{text}");
+        assert!(text.contains("# norn: src/l changed from a symlink to a file"), "{text}");
+        assert!(!text.contains("cache/c"), "scratch paths stay out:\n{text}");
+        assert_eq!(report.left_out.kinds, 3);
+        assert!(report.changed);
+        remove_tree(&root).unwrap();
     }
 
     #[test]
