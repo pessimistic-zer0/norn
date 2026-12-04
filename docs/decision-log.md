@@ -5351,6 +5351,27 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-213 — CI run 47371492712 on `33a02f0` is green; 1.4.4 is tagged `v1.4.4` there
+- **Date:** 2026-12-04
+- **Status:** Taken (carries out D-212)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The version commit `33a02f0` passed all four CI jobs, so it is tagged `v1.4.4` (D-113). The project is closed again (D-193, D-207).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| Tag `v1.4.4` on `33a02f0` | Taken | The release commit, verified |
+
+**What this means for the code.** None.
+
+**Evidence.** `gh run view 47371492712`: head `33a02f0`, conclusion success; jobs `fhs`, `fhs-apparmor`, `debian`, `release` all success. Log: `passed 328 failed 0`; main cells `4800 runs, 4788 killed, 0 invariant violations, 0 duplicated effects`; MCP `4800 runs, 4760 killed, 0 …, 0 …`; network `4800 runs, 4791 killed, 0 …, 0 …`; external `1600 runs, 0 …, 0 …`; `fs.edit` and `fs.delete` cells 1600 runs each, 0 violations; archive `norn-1.4.4-x86_64-linux.tar.gz (4.0M)`.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

@@ -4,7 +4,7 @@ What changed for someone who uses Norn, newest first. The reasons are in `docs/d
 
 ## 1.4.4 (2026-12-04)
 
-A bug-fix release: three bugs found by a close reading of the code (D-207). Nothing new is added; every execution folder of 1.x reads as before. The tag waits for a green CI run (D-113).
+Tagged `v1.4.4` on the commit CI run 47371492712 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-213). A bug-fix release: three bugs found by a close reading of the code (D-207). Nothing new is added; every execution folder of 1.x reads as before.
 
 ### Fixed
 
