@@ -5330,6 +5330,27 @@ Earlier runs on the way: 45723220958 on `2312511` (failed: MCP test client, TOCT
 
 ---
 
+### D-212 — Version 1.4.4
+- **Date:** 2026-12-04
+- **Status:** Taken (carries out D-207)
+- **Area:** process
+- **ADR:** none
+
+**In plain words.** The fixes of D-208 to D-210 and the test of D-211 are released as 1.4.4, a bug-fix version: nothing is added, and every execution folder of 1.x reads as before. As for every version, the tag `v1.4.4` waits for a green CI run on the release commit (D-113).
+
+**Options looked at.**
+| Option | Result | Why |
+|---|---|---|
+| 1.4.4 | Taken | Fixes only; the compatibility promise (`docs/compatibility.md`) holds. The patch's new note is a comment line, which `patch` and `git apply` skip |
+
+**What this means for the code.** `Cargo.toml` version 1.4.4. `CHANGELOG.md`, the README's opening, the spec's road-map paragraph and `CLAUDE.md` "Current status" name the release.
+
+**Evidence.** `nix develop -c make test`: 328 passed, 0 failed (323 at 1.4.3, plus three unit tests of D-208 and D-209, and the security test of D-211, which `make test` runs twice). `cargo clippy --all-targets -- -D warnings`: no warnings. Not yet run: CI on Ubuntu (`fhs`, AppArmor), Debian 12, the release archive, and the 200-kill suites at full size.
+
+**Concepts to learn.** None new.
+
+---
+
 ## Still open
 
 | Question | Notes |

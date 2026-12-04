@@ -896,7 +896,7 @@ Phase 0 ─→ Phase 1 ─┬─→ Phase 2 ─┬─→ Phase 4 ─→ Phase 5
 
 Phases 2 and 3 can interleave; TraceWeaver mainly needs a stable event schema from Phase 1.
 
-**Order agreed after v1.0 (2026-11-26, D-137).** v2: the MCP server of Phase 4, with the trial fixes from §22 (draft scope: `docs/v2-scope.md`, D-138). v3: Phase 2 (approvals, secrets, network policy). v4: Phase 3 (TraceWeaver; scope: `docs/v4-scope.md`, approved in D-169). v5 and later: Phase 5 (scope for v5: `docs/v5-scope.md`, approved in D-181), then the daemon, API and SDKs of Phase 4 on top of it, then remote workers. Each version is scoped and approved on its own; this fixes only the order. **Closed at 1.4.1 (2026-11-29, D-193):** v2 to v5 were built; the daemon, API, SDKs and remote workers were not, and stay ideas like those in §22. Reopened for the bug-fix releases 1.4.2 (2026-12-02, D-194) and 1.4.3 (2026-12-03, D-204), and closed again.
+**Order agreed after v1.0 (2026-11-26, D-137).** v2: the MCP server of Phase 4, with the trial fixes from §22 (draft scope: `docs/v2-scope.md`, D-138). v3: Phase 2 (approvals, secrets, network policy). v4: Phase 3 (TraceWeaver; scope: `docs/v4-scope.md`, approved in D-169). v5 and later: Phase 5 (scope for v5: `docs/v5-scope.md`, approved in D-181), then the daemon, API and SDKs of Phase 4 on top of it, then remote workers. Each version is scoped and approved on its own; this fixes only the order. **Closed at 1.4.1 (2026-11-29, D-193):** v2 to v5 were built; the daemon, API, SDKs and remote workers were not, and stay ideas like those in §22. Reopened for the bug-fix releases 1.4.2 (2026-12-02, D-194), 1.4.3 (2026-12-03, D-204) and 1.4.4 (2026-12-04, D-207), and closed again.
 
 ---
 

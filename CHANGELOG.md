@@ -2,6 +2,20 @@
 
 What changed for someone who uses Norn, newest first. The reasons are in `docs/decision-log.md` (the `D-` numbers); the bugs in `docs/bugs.md` (the `B-` numbers).
 
+## 1.4.4 (2026-12-04)
+
+A bug-fix release: three bugs found by a close reading of the code (D-207). Nothing new is added; every execution folder of 1.x reads as before. The tag waits for a green CI run (D-113).
+
+### Fixed
+
+- **B-027**: a service that echoed a secret several times, or a connection that broke in the middle of one, could still leave the secret's first part in `ext.call`'s result and the log. Such a part is now dropped before redacting (D-208).
+- **B-028**: a file that became a folder (or the other way round) put a line with host paths into `result.patch`, and the change was missing from the patch's notes. It is now a `# norn:` note with the run's own paths, and the run's "NOT in the patch" line counts it as a kind change (D-209).
+- **B-029**: a refusal could read "…no rule can allow it.. Nothing was done." (D-210).
+
+### Added
+
+- A security test that a command inherits no file descriptor of the runtime (D-211).
+
 ## 1.4.3 (2026-12-03)
 
 Tagged `v1.4.3` on the commit CI run 47132243932 passed on Ubuntu 24.04, Ubuntu with AppArmor, and Debian 12 (D-206). A bug-fix release: the one audit finding 1.4.2 left as known is fixed (D-204). Nothing new is added; every execution folder of 1.x reads as before.
